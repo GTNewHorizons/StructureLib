@@ -33,6 +33,9 @@ public enum ConfigurationHandler {
     private int hintTransparency;
     private int autoPlaceBudget;
     private int autoPlaceInterval;
+    private int previewRoundLimit;
+    private int previewCacheEntries;
+    private int previewCacheMegabytes;
     private Map<String, Pair<List<String>, List<String>>> registryOrders;
 
     ConfigurationHandler() {
@@ -98,6 +101,23 @@ public enum ConfigurationHandler {
                         + "Note this relates to the wall clock, not in game ticks.\n"
                         + "Value smaller than default is likely to be perceived as no minimal interval whatsoever.");
 
+        previewRoundLimit = config.getInt(
+                "roundLimit",
+                "client.preview",
+                256,
+                1,
+                4096,
+                "Maximum number of survival-projector passes used to build one structure preview.");
+        previewCacheEntries = config
+                .getInt("cacheEntries", "client.preview", 32, 1, 1024, "Max structure previews kept in memory.");
+        previewCacheMegabytes = config.getInt(
+                "cacheMegabytes",
+                "client.preview",
+                48,
+                1,
+                4096,
+                "Max memory in megabytes of the structure previews kept in memory.");
+
         loadRegistryOrder();
 
         saveConfig();
@@ -150,6 +170,18 @@ public enum ConfigurationHandler {
         if (e.modID.equals(StructureLibAPI.MOD_ID)) {
             loadConfig();
         }
+    }
+
+    public int getPreviewRoundLimit() {
+        return previewRoundLimit;
+    }
+
+    public int getPreviewCacheEntries() {
+        return previewCacheEntries;
+    }
+
+    public int getPreviewCacheMegabytes() {
+        return previewCacheMegabytes;
     }
 
     public int getMaxCoexistingHologram() {

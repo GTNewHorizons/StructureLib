@@ -44,6 +44,8 @@ import com.gtnewhorizon.structurelib.entity.fx.WeightlessParticleFX;
 import com.gtnewhorizon.structurelib.item.ItemConstructableTrigger;
 import com.gtnewhorizon.structurelib.net.RegistryOrderSyncMessage;
 import com.gtnewhorizon.structurelib.net.SetChannelDataMessage;
+import com.gtnewhorizon.structurelib.preview.StructurePreviewWorld;
+import com.gtnewhorizon.structurelib.preview.StructurePreviews;
 
 import cpw.mods.fml.client.config.GuiConfig;
 import cpw.mods.fml.client.event.ConfigChangedEvent;
@@ -261,6 +263,7 @@ public class ClientProxy extends CommonProxy {
     public void preInit(FMLPreInitializationEvent e) {
         FMLCommonHandler.instance().bus().register(new FMLEventHandler());
         MinecraftForge.EVENT_BUS.register(new ForgeEventHandler());
+        StructurePreviews.init();
     }
 
     static void markTextureUsed(IIcon icon) {
@@ -602,7 +605,7 @@ public class ClientProxy extends CommonProxy {
 
         @SubscribeEvent
         public void onWorldLoad(WorldEvent.Load e) {
-            if (e.world.isRemote) {
+            if (e.world.isRemote && !(e.world instanceof StructurePreviewWorld)) {
                 // flush hints. we are in a different world now.
                 allHintsForRender.clear();
                 allGroups.clear();
