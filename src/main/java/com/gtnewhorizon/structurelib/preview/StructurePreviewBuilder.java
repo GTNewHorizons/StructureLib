@@ -28,8 +28,8 @@ import cpw.mods.fml.relauncher.SideOnly;
  * <p>
  * Survival construction runs with a {@link CreativeItemSource} until it reports the structure done or places nothing,
  * up to a round limit, so the preview shows the blocks survival building would choose. A controller without survival
- * construction, or one that reports it unsupported, is built with creative construction. Use from the client thread
- * only.
+ * construction, or one that reports it unsupported, is built with creative construction. A hint walk over the result
+ * then records the icon hints of cells left as air. Use from the client thread only.
  */
 @SideOnly(Side.CLIENT)
 public final class StructurePreviewBuilder {
@@ -63,6 +63,7 @@ public final class StructurePreviewBuilder {
             try {
                 source.beforeBuild(tile, trigger);
                 recorder.record(() -> outcome[0] = construct(source, tile, constructable, trigger, player));
+                collectIconHints(constructable, trigger, controller);
             } finally {
                 source.afterBuild(tile, trigger);
             }
@@ -99,6 +100,17 @@ public final class StructurePreviewBuilder {
         }
         constructable.construct(trigger, false);
         return StructureSnapshot.Outcome.COMPLETE;
+    }
+
+    /**
+     * Runs the hint walk over the built structure, recording the icon hints that elements leave in air cells.
+     */
+    private static void collectIconHints(IConstructable constructable, ItemStack trigger, ItemStack controller) {
+        try {
+            constructable.construct(trigger, true);
+        } catch (RuntimeException e) {
+            StructureLib.LOGGER.warn("Collecting the icon hints of the structure preview of {} failed", controller, e);
+        }
     }
 
     private static void tick(StructurePreviewWorld world) {

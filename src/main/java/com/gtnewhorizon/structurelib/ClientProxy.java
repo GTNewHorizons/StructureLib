@@ -102,6 +102,10 @@ public class ClientProxy extends CommonProxy {
 
     @Override
     public void hintParticleTinted(World w, int x, int y, int z, IIcon[] icons, short[] RGBa) {
+        if (w instanceof StructurePreviewWorld preview) {
+            preview.addIconHint(x, y, z, icons, RGBa);
+            return;
+        }
         ensureHinting();
         HintParticleInfo info = new HintParticleInfo(w, x, y, z, icons, RGBa);
 
@@ -266,7 +270,7 @@ public class ClientProxy extends CommonProxy {
         StructurePreviews.init();
     }
 
-    static void markTextureUsed(IIcon icon) {
+    public static void markTextureUsed(IIcon icon) {
         if (StructureLib.COMPAT instanceof IStructureCompat)
             ((IStructureCompat) StructureLib.COMPAT).markTextureUsed(icon);
     }

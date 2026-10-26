@@ -195,6 +195,8 @@ structurelib.config.client.preview.cacheEntries=Cached Previews
 structurelib.config.client.preview.cacheEntries.tooltip=Max structure previews kept in memory.
 structurelib.config.client.preview.cacheMegabytes=Preview Cache Size (MB)
 structurelib.config.client.preview.cacheMegabytes.tooltip=Max memory in megabytes of the structure previews kept in memory.
+structurelib.config.client.preview.meshBudget=Meshing Budget (ms per frame)
+structurelib.config.client.preview.meshBudget.tooltip=Milliseconds per frame spent turning structure previews into meshes. Larger previews take more frames to appear.
 structurelib.config.client.preview.roundLimit=Survival Build Round Limit
 structurelib.config.client.preview.roundLimit.tooltip=Maximum number of survival-projector passes used to build one structure preview.
 

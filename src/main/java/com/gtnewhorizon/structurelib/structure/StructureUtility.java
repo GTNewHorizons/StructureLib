@@ -3014,10 +3014,10 @@ public class StructureUtility {
 
             public boolean spawnHint(T t, World world, int x, int y, int z, ItemStack trigger) {
                 ItemStack newTrigger = ChannelDataAccessor.withChannel(trigger, channel);
-                // We know spawnHint will only be called on client side, so the lack of player isn't quite an issue
-                // we check if it's null again just in case.
-                if (newTrigger == trigger && StructureLib.getCurrentPlayer() != null)
-                    warnNoExplicitSubChannel(StructureLib.getCurrentPlayer());
+                EntityPlayer player = StructureLib.getCurrentPlayer();
+                // Hint walks in a structure preview world (see StructurePreviewBuilder) do not warn the player.
+                if (newTrigger == trigger && player != null && player.worldObj == world)
+                    warnNoExplicitSubChannel(player);
                 return backing.spawnHint(t, world, x, y, z, newTrigger);
             }
 

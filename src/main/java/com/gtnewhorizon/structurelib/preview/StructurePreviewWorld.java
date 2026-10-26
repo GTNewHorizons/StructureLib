@@ -8,17 +8,21 @@ import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.init.Blocks;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.IIcon;
 import net.minecraft.world.EnumDifficulty;
 import net.minecraft.world.EnumSkyBlock;
 import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.world.WorldEvent;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+import com.gtnewhorizon.structurelib.StructureLibAPI;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -26,11 +30,12 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 /**
- * The client-only world structure previews are built in.
+ * The client-only world in which structure previews are built.
  * <p>
  * One instance is reused for every build, since constructing a {@link WorldClient} posts {@code WorldEvent.Load} to
- * every mod. It lives until the client disconnects, and nothing in it ticks unless a caller ticks it. Use only from the
- * client thread.
+ * every mod. It lives until the client disconnects, and nothing in it ticks unless a caller ticks it. Icon hints
+ * spawned here are recorded instead of shown. {@link StructureMesh} loads snapshots back into it to mesh and render
+ * them, since block and tile entity renderers read from a world. Use only from the client thread.
  */
 @SideOnly(Side.CLIENT)
 public final class StructurePreviewWorld extends WorldClient {
@@ -40,12 +45,22 @@ public final class StructurePreviewWorld extends WorldClient {
      */
     static final int ORIGIN_X = 0, ORIGIN_Y = 128, ORIGIN_Z = 0;
 
-    private static final int FULL_BRIGHT = (15 << 20) | (15 << 4);
+    static final int FULL_BRIGHT = (15 << 20) | (15 << 4);
+    /**
+     * The {@link com.gtnewhorizon.structurelib.block.BlockHint} meta of the air hint, the only hint with these side
+     * icons.
+     */
+    private static final int AIR_HINT_META = 13;
 
     private static StructurePreviewWorld instance;
 
     private final Long2ObjectOpenHashMap<Section> sections = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<TileEntity> tiles = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<StructureSnapshot.IconHint> iconHints = new Long2ObjectOpenHashMap<>();
+    @Nullable
+    private StructureSnapshot loaded;
+    @Nullable
+    private Long2ObjectMap<TileEntity> loadedTiles;
     @Nullable
     private PreviewPlayer player;
 
@@ -99,8 +114,11 @@ public final class StructurePreviewWorld extends WorldClient {
     public void clear() {
         sections.clear();
         tiles.clear();
+        iconHints.clear();
         loadedTileEntityList.clear();
         loadedEntityList.clear();
+        loaded = null;
+        loadedTiles = null;
     }
 
     /**
@@ -111,6 +129,45 @@ public final class StructurePreviewWorld extends WorldClient {
         return player;
     }
 
+    /**
+     * Shows {@code snapshot} placed at the origin in place of the contents, reading through to it without copying. Its
+     * tile entities are created on first lookup and kept in {@code snapshotTiles}, keyed by world position, which the
+     * caller passes again with the same snapshot. Writes are ignored until the world is cleared.
+     */
+    void load(StructureSnapshot snapshot, Long2ObjectMap<TileEntity> snapshotTiles) {
+        if (loaded == null) clear();
+        loaded = snapshot;
+        loadedTiles = snapshotTiles;
+    }
+
+    /**
+     * Empties the preview world if it shows the snapshot whose tile entities are {@code snapshotTiles}.
+     */
+    static void unload(Long2ObjectMap<TileEntity> snapshotTiles) {
+        if (instance != null && instance.loadedTiles == snapshotTiles) instance.clear();
+    }
+
+    /**
+     * Records an icon hint at {@code x y z} if the cell is air, or if the hint is a
+     * {@link com.gtnewhorizon.structurelib.block.BlockHint}, such as a hatch cell's numbered hint block. StructureLib's
+     * hint that a cell must stay air is not recorded.
+     */
+    public void addIconHint(int x, int y, int z, IIcon[] icons, short[] tint) {
+        IIcon side = icons[ForgeDirection.NORTH.ordinal()];
+        if (side == hintBlockIcon(AIR_HINT_META)) return;
+        if (getBlock(x, y, z) != Blocks.air && !isHintBlockIcon(side)) return;
+        iconHints.put(CoordinatePacker.pack(x, y, z), new StructureSnapshot.IconHint(icons, tint));
+    }
+
+    private static IIcon hintBlockIcon(int meta) {
+        return StructureLibAPI.getBlockHint().getIcon(ForgeDirection.NORTH.ordinal(), meta);
+    }
+
+    private static boolean isHintBlockIcon(IIcon icon) {
+        for (int meta = 0; meta < 16; meta++) if (icon == hintBlockIcon(meta)) return true;
+        return false;
+    }
+
     Long2ObjectMap<Section> sections() {
         return sections;
     }
@@ -119,25 +176,46 @@ public final class StructurePreviewWorld extends WorldClient {
         return tiles;
     }
 
+    Long2ObjectMap<StructureSnapshot.IconHint> iconHints() {
+        return iconHints;
+    }
+
     // The World constructor looks up blocks and tile entities before the fields are assigned.
 
     @Override
     public Block getBlock(int x, int y, int z) {
+        if (loaded != null) return loaded.getBlock(x - ORIGIN_X, y - ORIGIN_Y, z - ORIGIN_Z);
         return sections == null ? Blocks.air : Section.blockAt(sections, x, y, z);
     }
 
     @Override
     public int getBlockMetadata(int x, int y, int z) {
+        if (loaded != null) return loaded.getMeta(x - ORIGIN_X, y - ORIGIN_Y, z - ORIGIN_Z);
         return sections == null ? 0 : Section.metaAt(sections, x, y, z);
     }
 
     @Override
     public TileEntity getTileEntity(int x, int y, int z) {
-        return tiles == null ? null : tiles.get(CoordinatePacker.pack(x, y, z));
+        if (tiles == null) return null;
+        long pos = CoordinatePacker.pack(x, y, z);
+        if (loaded == null) return tiles.get(pos);
+        TileEntity te = loadedTiles.get(pos);
+        if (te != null) return te;
+        NBTTagCompound snapshotTag = loaded.tileTags()
+                .get(CoordinatePacker.pack(x - ORIGIN_X, y - ORIGIN_Y, z - ORIGIN_Z));
+        if (snapshotTag == null) return null;
+        NBTTagCompound tag = (NBTTagCompound) snapshotTag.copy();
+        tag.setInteger("x", x);
+        tag.setInteger("y", y);
+        tag.setInteger("z", z);
+        te = TileEntity.createAndLoadEntity(tag);
+        if (te != null) putTileEntity(loadedTiles, x, y, z, te);
+        return te;
     }
 
     @Override
     public boolean setBlock(int x, int y, int z, Block block, int meta, int flags) {
+        if (loaded != null) return false;
         Block old = getBlock(x, y, z);
         long sectionKey = Section.key(x, y, z);
         Section s = sections.get(sectionKey);
@@ -159,27 +237,31 @@ public final class StructurePreviewWorld extends WorldClient {
 
     @Override
     public boolean setBlockMetadataWithNotify(int x, int y, int z, int meta, int flags) {
+        if (loaded != null) return false;
         Section s = sections.get(Section.key(x, y, z));
         return s != null && s.setMeta(x, y, z, meta);
     }
 
     @Override
     public void setTileEntity(int x, int y, int z, TileEntity te) {
-        if (te == null) {
-            removeTileEntity(x, y, z);
-            return;
-        }
+        if (loaded != null) return;
+        if (te == null) removeTileEntity(x, y, z);
+        else putTileEntity(tiles, x, y, z, te);
+    }
+
+    private void putTileEntity(Long2ObjectMap<TileEntity> map, int x, int y, int z, TileEntity te) {
         te.setWorldObj(this);
         te.xCoord = x;
         te.yCoord = y;
         te.zCoord = z;
         te.validate();
-        TileEntity old = tiles.put(CoordinatePacker.pack(x, y, z), te);
+        TileEntity old = map.put(CoordinatePacker.pack(x, y, z), te);
         if (old != null && old != te) old.invalidate();
     }
 
     @Override
     public void removeTileEntity(int x, int y, int z) {
+        if (loaded != null) return;
         TileEntity old = tiles.remove(CoordinatePacker.pack(x, y, z));
         if (old != null) old.invalidate();
     }

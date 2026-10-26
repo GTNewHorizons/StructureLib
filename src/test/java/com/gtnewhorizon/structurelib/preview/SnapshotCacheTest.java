@@ -24,6 +24,7 @@ class SnapshotCacheTest {
                         map,
                         new Long2ObjectOpenHashMap<>(),
                         new Long2ObjectOpenHashMap<>(),
+                        new Long2ObjectOpenHashMap<>(),
                         StructureSnapshot.Outcome.COMPLETE,
                         new int[6]));
     }

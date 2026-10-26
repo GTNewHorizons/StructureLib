@@ -36,6 +36,7 @@ public enum ConfigurationHandler {
     private int previewRoundLimit;
     private int previewCacheEntries;
     private int previewCacheMegabytes;
+    private float previewMeshBudgetMillis;
     private Map<String, Pair<List<String>, List<String>>> registryOrders;
 
     ConfigurationHandler() {
@@ -117,6 +118,13 @@ public enum ConfigurationHandler {
                 1,
                 4096,
                 "Max memory in megabytes of the structure previews kept in memory.");
+        previewMeshBudgetMillis = config.getFloat(
+                "meshBudget",
+                "client.preview",
+                2f,
+                0.1f,
+                50f,
+                "Milliseconds per frame spent turning structure previews into meshes.");
 
         loadRegistryOrder();
 
@@ -182,6 +190,10 @@ public enum ConfigurationHandler {
 
     public int getPreviewCacheMegabytes() {
         return previewCacheMegabytes;
+    }
+
+    public float getPreviewMeshBudgetMillis() {
+        return previewMeshBudgetMillis;
     }
 
     public int getMaxCoexistingHologram() {

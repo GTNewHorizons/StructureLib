@@ -11,6 +11,7 @@ import javax.annotation.Nullable;
 import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.IIcon;
 
 import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
@@ -23,7 +24,8 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 /**
  * An immutable copy of a built structure, in coordinates relative to its controller.
  * <p>
- * Holds every block and meta, the NBT of every tile entity, and which structure element visited each cell.
+ * Holds every block and meta, the NBT of every tile entity, the icon hints shown in air cells, and which structure
+ * element visited each cell.
  */
 public final class StructureSnapshot {
 
@@ -51,20 +53,29 @@ public final class StructureSnapshot {
     @Desugar
     public record CellVisit(IStructureElement<?> element, int a, int b, int c) {}
 
+    /**
+     * An icon cube an element shows in an air cell instead of a block, with six icons in {@code ForgeDirection} order
+     * (null for no face) and an RGBA tint.
+     */
+    @Desugar
+    public record IconHint(IIcon[] icons, short[] tint) {}
+
     private final Long2ObjectMap<StructurePreviewWorld.Section> sections;
     private final Long2ObjectMap<NBTTagCompound> tiles;
     private final Long2ObjectMap<CellVisit> visits;
     private final Long2ObjectMap<CellVisit> visitsView;
+    private final Long2ObjectMap<IconHint> iconHints;
     private final Outcome outcome;
     private final int minX, minY, minZ, maxX, maxY, maxZ;
     private final long estimatedBytes;
 
     StructureSnapshot(Long2ObjectMap<StructurePreviewWorld.Section> sections, Long2ObjectMap<NBTTagCompound> tiles,
-            Long2ObjectMap<CellVisit> visits, Outcome outcome, int[] bounds) {
+            Long2ObjectMap<CellVisit> visits, Long2ObjectMap<IconHint> iconHints, Outcome outcome, int[] bounds) {
         this.sections = sections;
         this.tiles = tiles;
         this.visits = visits;
         this.visitsView = Long2ObjectMaps.unmodifiable(visits);
+        this.iconHints = iconHints;
         this.outcome = outcome;
         minX = bounds[0];
         minY = bounds[1];
@@ -72,7 +83,9 @@ public final class StructureSnapshot {
         maxX = bounds[3];
         maxY = bounds[4];
         maxZ = bounds[5];
-        estimatedBytes = sections.size() * 4096L * 6 + tiles.size() * 512L + visits.size() * 48L;
+        estimatedBytes = sections.size() * 4096L * 6 + tiles.size() * 512L
+                + visits.size() * 48L
+                + iconHints.size() * 96L;
     }
 
     /**
@@ -100,8 +113,9 @@ public final class StructureSnapshot {
             tiles.put(CoordinatePacker.pack(te.xCoord - ORIGIN_X, te.yCoord - ORIGIN_Y, te.zCoord - ORIGIN_Z), tag);
         }
         Long2ObjectMap<CellVisit> visits = toLocal(worldVisits, bounds);
+        Long2ObjectMap<IconHint> iconHints = toLocal(world.iconHints(), bounds);
         if (bounds[0] > bounds[3]) Arrays.fill(bounds, 0);
-        return new StructureSnapshot(sections, tiles, visits, outcome, bounds);
+        return new StructureSnapshot(sections, tiles, visits, iconHints, outcome, bounds);
     }
 
     private static <V> Long2ObjectMap<V> toLocal(Long2ObjectMap<V> worldCells, int[] bounds) {
@@ -157,6 +171,23 @@ public final class StructureSnapshot {
     @Nullable
     public CellVisit getVisit(int x, int y, int z) {
         return visits.get(CoordinatePacker.pack(x, y, z));
+    }
+
+    @Nullable
+    public IconHint getIconHint(int x, int y, int z) {
+        return iconHints.get(CoordinatePacker.pack(x, y, z));
+    }
+
+    Long2ObjectMap<StructurePreviewWorld.Section> sections() {
+        return sections;
+    }
+
+    Long2ObjectMap<NBTTagCompound> tileTags() {
+        return tiles;
+    }
+
+    Long2ObjectMap<IconHint> iconHints() {
+        return iconHints;
     }
 
     /**
