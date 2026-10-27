@@ -57,7 +57,7 @@ public final class StructurePreviewBuilder {
             if (tile == null) return null;
             IConstructable constructable = ConstructableUtility.getConstructable(tile, settings.facing());
             if (constructable == null) return null;
-            VisitRecorder recorder = new VisitRecorder(world);
+            VisitRecorder recorder = new VisitRecorder(world, false);
             StructureSnapshot.Outcome[] outcome = new StructureSnapshot.Outcome[1];
             ItemStack trigger = settings.createTrigger();
             try {

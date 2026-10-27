@@ -9,6 +9,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.IIcon;
 import net.minecraft.world.World;
@@ -16,6 +17,7 @@ import net.minecraftforge.common.MinecraftForge;
 
 import com.gtnewhorizon.structurelib.net.ErrorHintParticleMessage;
 import com.gtnewhorizon.structurelib.net.UpdateHintParticleMessage;
+import com.gtnewhorizon.structurelib.preview.HologramToggle;
 
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLLoadCompleteEvent;
@@ -72,6 +74,10 @@ public class CommonProxy {
     }
 
     public void uploadChannels(ItemStack trigger) {}
+
+    public HologramToggle toggleHologram(TileEntity controller, int side, ItemStack trigger) {
+        return HologramToggle.UNAVAILABLE;
+    }
 
     public boolean markHintParticleError(EntityPlayer player, World w, int x, int y, int z) {
         if (player instanceof EntityPlayerMP) { // just in case

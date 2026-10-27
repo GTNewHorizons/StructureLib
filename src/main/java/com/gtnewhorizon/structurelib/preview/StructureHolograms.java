@@ -1,0 +1,279 @@
+package com.gtnewhorizon.structurelib.preview;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import javax.annotation.Nullable;
+
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.renderer.culling.Frustrum;
+import net.minecraft.client.renderer.entity.RenderManager;
+import net.minecraft.client.renderer.texture.TextureMap;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.Vec3;
+import net.minecraft.world.IWorldAccess;
+import net.minecraft.world.World;
+import net.minecraftforge.client.event.RenderWorldLastEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.event.world.WorldEvent;
+
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
+
+import com.gtnewhorizon.structurelib.ConfigurationHandler;
+import com.gtnewhorizon.structurelib.StructureLib;
+import com.gtnewhorizon.structurelib.alignment.IAlignment;
+import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
+import com.gtnewhorizon.structurelib.alignment.constructable.ConstructableUtility;
+import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
+import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.EventPriority;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
+import cpw.mods.fml.common.network.FMLNetworkEvent;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
+
+/**
+ * The controller holograms of the client, toggled with the projector.
+ * <p>
+ * Block changes inside a hologram's bounds are recorded, and the changed cells are judged again at the end of the
+ * client tick. A hologram turns off when its structure is complete, when its controller is gone or turned, and when the
+ * player leaves its dimension. Holograms draw as a translucent overlay after the world.
+ */
+@SideOnly(Side.CLIENT)
+public final class StructureHolograms {
+
+    private static final float ALPHA = 0.6f;
+    private static final float BOX_ALPHA = 0.35f;
+
+    private static final List<StructureHologram> HOLOGRAMS = new ArrayList<>();
+
+    private StructureHolograms() {}
+
+    public static void init() {
+        StructureHolograms handler = new StructureHolograms();
+        FMLCommonHandler.instance().bus().register(handler);
+        MinecraftForge.EVENT_BUS.register(handler);
+    }
+
+    /**
+     * Turns the hologram of {@code controller} off if it is shown, otherwise builds and shows it with the projector
+     * {@code trigger}, facing as the controller does ({@code side} for a controller without alignment).
+     * {@code controller} is a tile entity that {@link ConstructableUtility#getConstructable} finds a structure for.
+     */
+    public static HologramToggle toggle(TileEntity controller, int side, ItemStack trigger) {
+        World world = controller.getWorldObj();
+        int x = controller.xCoord, y = controller.yCoord, z = controller.zCoord;
+        StructureHologram shown = find(world.provider.dimensionId, x, y, z);
+        if (shown != null) {
+            remove(shown);
+            return HologramToggle.HIDDEN;
+        }
+        ExtendedFacing facing = facingOf(controller, side);
+        Block block = world.getBlock(x, y, z);
+        ItemStack stack = block.getPickBlock(
+                new MovingObjectPosition(x, y, z, side, Vec3.createVectorHelper(x + 0.5, y + 0.5, z + 0.5)),
+                world,
+                x,
+                y,
+                z);
+        if (stack == null) return HologramToggle.UNAVAILABLE;
+        Map<String, Integer> channels = ChannelDataAccessor.iterateChannelData(trigger)
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        StructureSnapshot snapshot = StructurePreviews
+                .getSnapshot(stack, new PreviewSettings(Math.max(trigger.stackSize, 1), channels, facing));
+        if (snapshot == null) return HologramToggle.UNAVAILABLE;
+        while (!HOLOGRAMS.isEmpty() && HOLOGRAMS.size() >= ConfigurationHandler.INSTANCE.getMaxCoexistingHologram())
+            remove(HOLOGRAMS.get(0));
+        HOLOGRAMS.add(new StructureHologram(world.provider.dimensionId, x, y, z, facing, trigger, snapshot));
+        return HologramToggle.SHOWN;
+    }
+
+    private static ExtendedFacing facingOf(TileEntity tile, int side) {
+        IAlignment alignment = ConstructableUtility.alignmentOf(tile);
+        return alignment != null ? alignment.getExtendedFacing()
+                : ExtendedFacing.of(ForgeDirection.getOrientation(side));
+    }
+
+    @Nullable
+    private static StructureHologram find(int dimension, int x, int y, int z) {
+        for (StructureHologram hologram : HOLOGRAMS)
+            if (hologram.dimension == dimension && hologram.x == x && hologram.y == y && hologram.z == z)
+                return hologram;
+        return null;
+    }
+
+    private static void remove(StructureHologram hologram) {
+        HOLOGRAMS.remove(hologram);
+        hologram.delete();
+    }
+
+    private static void clear() {
+        for (StructureHologram hologram : HOLOGRAMS) hologram.delete();
+        HOLOGRAMS.clear();
+    }
+
+    @SubscribeEvent
+    public void onWorldLoad(WorldEvent.Load e) {
+        if (e.world instanceof WorldClient && !(e.world instanceof StructurePreviewWorld))
+            e.world.addWorldAccess(new DirtyTracker());
+    }
+
+    @SubscribeEvent
+    public void onClientTick(TickEvent.ClientTickEvent e) {
+        if (e.phase != TickEvent.Phase.END || HOLOGRAMS.isEmpty()) return;
+        World world = Minecraft.getMinecraft().theWorld;
+        if (world == null) {
+            clear();
+            return;
+        }
+        Iterator<StructureHologram> it = HOLOGRAMS.iterator();
+        while (it.hasNext()) {
+            StructureHologram hologram = it.next();
+            if (!keep(world, hologram)) {
+                it.remove();
+                hologram.delete();
+            }
+        }
+    }
+
+    private static boolean keep(World world, StructureHologram hologram) {
+        if (hologram.dimension != world.provider.dimensionId) return false;
+        if (!world.blockExists(hologram.x, hologram.y, hologram.z)) return true;
+        TileEntity tile = world.getTileEntity(hologram.x, hologram.y, hologram.z);
+        if (tile == null) return false;
+        IAlignment alignment = ConstructableUtility.alignmentOf(tile);
+        if (alignment != null && alignment.getExtendedFacing() != hologram.facing) return false;
+        IConstructable constructable = ConstructableUtility.getConstructable(tile, hologram.facing);
+        if (constructable == null) return false;
+        if (!hologram.needsUpdate()) return true;
+        try {
+            return !hologram.update(world, constructable);
+        } catch (RuntimeException ex) {
+            StructureLib.LOGGER
+                    .warn("Updating the hologram at {} {} {} failed", hologram.x, hologram.y, hologram.z, ex);
+            return false;
+        }
+    }
+
+    @SubscribeEvent
+    public void onDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent e) {
+        Minecraft.getMinecraft().func_152344_a(StructureHolograms::clear);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onRenderWorldLast(RenderWorldLastEvent e) {
+        if (HOLOGRAMS.isEmpty()) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        Entity camera = mc.renderViewEntity;
+        if (camera == null) return;
+        int dimension = mc.theWorld.provider.dimensionId;
+        double cameraX = RenderManager.renderPosX, cameraY = RenderManager.renderPosY,
+                cameraZ = RenderManager.renderPosZ;
+        Frustrum frustum = new Frustrum();
+        frustum.setPosition(cameraX, cameraY, cameraZ);
+
+        mc.entityRenderer.enableLightmap(e.partialTicks);
+        mc.renderEngine.bindTexture(TextureMap.locationBlocksTexture);
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glDisable(GL11.GL_LIGHTING);
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthFunc(GL11.GL_LEQUAL);
+        GL11.glDepthMask(false);
+        GL11.glEnable(GL11.GL_CULL_FACE);
+        GL11.glEnable(GL11.GL_ALPHA_TEST);
+        GL11.glAlphaFunc(GL11.GL_GREATER, 0.1f);
+        GL11.glEnable(GL11.GL_BLEND);
+        // Each hologram draws its highlight boxes, then its ghosts into the depth buffer only, then its ghosts in
+        // colour. Only the nearest ghost surface blends over the world, rather than every face behind it, and ghosts
+        // in front of a box blend over it instead of hiding it. The ghost depth stays in the buffer for the rest of
+        // the frame, so this handler runs last.
+        for (StructureHologram hologram : HOLOGRAMS) {
+            if (hologram.dimension != dimension) continue;
+            GL11.glPushMatrix();
+            GL11.glTranslated(hologram.x - cameraX, hologram.y - cameraY, hologram.z - cameraZ);
+            GL11.glBlendFunc(GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA);
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL14.glBlendColor(1f, 1f, 1f, BOX_ALPHA);
+            hologram.drawBoxes();
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glColorMask(false, false, false, false);
+            GL11.glDepthMask(true);
+            hologram.drawMeshes(frustum);
+            GL11.glColorMask(true, true, true, true);
+            GL11.glDepthMask(false);
+            GL14.glBlendColor(1f, 1f, 1f, ALPHA);
+            hologram.markAnimatedTextures();
+            hologram.drawMeshes(frustum);
+            hologram.drawSpecialTiles(frustum, cameraX, cameraY, cameraZ);
+            mc.renderEngine.bindTexture(TextureMap.locationBlocksTexture);
+            GL11.glPopMatrix();
+        }
+        GL11.glPopAttrib();
+        mc.entityRenderer.disableLightmap(e.partialTicks);
+    }
+
+    /**
+     * Marks the holograms that cover a changed block dirty. Public for the world's listener list.
+     */
+    public static final class DirtyTracker implements IWorldAccess {
+
+        @Override
+        public void markBlockForUpdate(int x, int y, int z) {
+            for (StructureHologram hologram : HOLOGRAMS) hologram.markChanged(x, y, z);
+        }
+
+        @Override
+        public void markBlockForRenderUpdate(int x, int y, int z) {}
+
+        @Override
+        public void markBlockRangeForRenderUpdate(int x1, int y1, int z1, int x2, int y2, int z2) {
+            for (StructureHologram hologram : HOLOGRAMS) hologram.markChanged(x1, y1, z1, x2, y2, z2);
+        }
+
+        @Override
+        public void playSound(String sound, double x, double y, double z, float volume, float pitch) {}
+
+        @Override
+        public void playSoundToNearExcept(EntityPlayer player, String sound, double x, double y, double z, float volume,
+                float pitch) {}
+
+        @Override
+        public void spawnParticle(String name, double x, double y, double z, double vx, double vy, double vz) {}
+
+        @Override
+        public void onEntityCreate(Entity entity) {}
+
+        @Override
+        public void onEntityDestroy(Entity entity) {}
+
+        @Override
+        public void playRecord(String record, int x, int y, int z) {}
+
+        @Override
+        public void broadcastSound(int id, int x, int y, int z, int data) {}
+
+        @Override
+        public void playAuxSFX(EntityPlayer player, int id, int x, int y, int z, int data) {}
+
+        @Override
+        public void destroyBlockPartially(int breakerId, int x, int y, int z, int progress) {}
+
+        @Override
+        public void onStaticEntitiesChanged() {}
+    }
+}

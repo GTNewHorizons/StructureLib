@@ -25,6 +25,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.profiler.Profiler;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.IIcon;
@@ -44,8 +45,11 @@ import com.gtnewhorizon.structurelib.entity.fx.WeightlessParticleFX;
 import com.gtnewhorizon.structurelib.item.ItemConstructableTrigger;
 import com.gtnewhorizon.structurelib.net.RegistryOrderSyncMessage;
 import com.gtnewhorizon.structurelib.net.SetChannelDataMessage;
+import com.gtnewhorizon.structurelib.preview.HologramToggle;
+import com.gtnewhorizon.structurelib.preview.StructureHolograms;
 import com.gtnewhorizon.structurelib.preview.StructurePreviewWorld;
 import com.gtnewhorizon.structurelib.preview.StructurePreviews;
+import com.gtnewhorizon.structurelib.preview.VisitRecorder;
 
 import cpw.mods.fml.client.config.GuiConfig;
 import cpw.mods.fml.client.event.ConfigChangedEvent;
@@ -106,6 +110,7 @@ public class ClientProxy extends CommonProxy {
             preview.addIconHint(x, y, z, icons, RGBa);
             return;
         }
+        if (VisitRecorder.isRecording(w)) return;
         ensureHinting();
         HintParticleInfo info = new HintParticleInfo(w, x, y, z, icons, RGBa);
 
@@ -171,6 +176,11 @@ public class ClientProxy extends CommonProxy {
             }
         }
         return null;
+    }
+
+    @Override
+    public HologramToggle toggleHologram(TileEntity controller, int side, ItemStack trigger) {
+        return StructureHolograms.toggle(controller, side, trigger);
     }
 
     @Override
@@ -268,6 +278,7 @@ public class ClientProxy extends CommonProxy {
         FMLCommonHandler.instance().bus().register(new FMLEventHandler());
         MinecraftForge.EVENT_BUS.register(new ForgeEventHandler());
         StructurePreviews.init();
+        StructureHolograms.init();
     }
 
     public static void markTextureUsed(IIcon icon) {

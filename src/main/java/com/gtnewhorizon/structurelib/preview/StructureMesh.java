@@ -44,6 +44,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongArrays;
+import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongComparator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -180,6 +181,21 @@ public final class StructureMesh {
             if (y < minY || y > maxY || !shown.test(x, y, z) || !visible.test(x, y, z)) continue;
             TileEntityRendererDispatcher.instance.getSpecialRenderer(te).renderTileEntityAt(te, x, y, z, 0f);
         }
+    }
+
+    /**
+     * Meshes again the sections holding the structure-local {@code cells}.
+     */
+    public void remesh(LongCollection cells) {
+        LongOpenHashSet keys = new LongOpenHashSet();
+        for (long cell : cells) keys.add(sectionOf(cell));
+        sections.removeIf(section -> {
+            if (!keys.contains(CoordinatePacker.pack(section.x, section.y, section.z))) return false;
+            section.delete();
+            return true;
+        });
+        for (long key : keys) if (!pending.contains(key)) pending.add(key);
+        pendingSorted = false;
     }
 
     /**
@@ -339,7 +355,7 @@ public final class StructureMesh {
      * Emits one face of the cube of edge {@code size} at {@code x0 y0 z0}, textured with the whole of {@code icon}, or
      * untextured if {@code icon} is null.
      */
-    private static void emitCubeFace(DirectTessellator tess, int face, double x0, double y0, double z0, double size,
+    static void emitCubeFace(DirectTessellator tess, int face, double x0, double y0, double z0, double size,
             @Nullable IIcon icon) {
         int[] corners = CUBE_FACES[face];
         int[] normal = CUBE_NORMALS[face];

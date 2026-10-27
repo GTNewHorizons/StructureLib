@@ -20,6 +20,7 @@ import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.IAlignmentProvider;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.item.ItemDebugConstructableTrigger;
+import com.gtnewhorizon.structurelib.preview.HologramToggle;
 import com.gtnewhorizon.structurelib.structure.IItemSource;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 
@@ -45,7 +46,7 @@ public class ConstructableUtility {
             return aPlayer instanceof EntityPlayerMP;
         }
         if (aPlayer instanceof EntityPlayerMP) {
-            // not sneaking - client side will generate hologram. nothing to do on server side
+            // not sneaking - client side toggles the hologram. nothing to do on server side
             if (!aPlayer.isSneaking()) return true;
 
             long timePast = System.currentTimeMillis() - getLastUseMilis(aPlayer);
@@ -86,12 +87,12 @@ public class ConstructableUtility {
             }
             return true;
         }
-        // client side
-        // particles and text
-        constructable.construct(aStack, true);
-        if (System.currentTimeMillis() - getLastUseMilis(aPlayer) >= 300)
-            StructureLib.addClientSideChatMessages(constructable.getStructureDescription(aStack));
+        if (aPlayer.isSneaking() || System.currentTimeMillis() - getLastUseMilis(aPlayer) < 300) return false;
         setLastUseMilis(aPlayer);
+        HologramToggle toggle = StructureLib.toggleHologram(tTileEntity, aSide, aStack);
+        if (toggle == HologramToggle.HIDDEN) return false;
+        if (toggle == HologramToggle.UNAVAILABLE) constructable.construct(aStack, true);
+        StructureLib.addClientSideChatMessages(constructable.getStructureDescription(aStack));
         return false;
     }
 
