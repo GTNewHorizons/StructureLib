@@ -73,15 +73,20 @@ public enum ConfigurationHandler {
                 "client.hologram",
                 true,
                 "An attempt will be made to remove an existing hologram if it collides with a new hologram.");
-        hintLifespan = config
-                .getInt("hintLifespan", "client.hologram", 400, 1, 20000, "Ticks before a hologram disappears.");
+        hintLifespan = config.getInt(
+                "hintLifespan",
+                "client.hologram",
+                400,
+                1,
+                20000,
+                "Ticks before temporary icon hints disappear.");
         hintTransparency = config.getInt(
                 "hintTransparency",
                 "client.hologram",
                 192,
                 1,
                 255,
-                "Alpha value of hologram particles. Higher the value, the more \"ghostly\" the hologram will appear to be.");
+                "Alpha value of temporary icon hints. Higher the value, the more \"ghostly\" they appear.");
         autoPlaceBudget = config.getInt(
                 "autoPlaceBudget",
                 "common.hologram",

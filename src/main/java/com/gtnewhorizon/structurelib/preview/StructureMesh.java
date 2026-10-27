@@ -202,10 +202,15 @@ public final class StructureMesh {
      * Marks the animated textures of this mesh as used this frame, so they keep animating.
      */
     public void markAnimatedTextures() {
-        for (TextureAtlasSprite sprite : animatedSprites) {
-            if (ANGELICA) AngelicaTextures.markActive(sprite);
-            else ClientProxy.markTextureUsed(sprite);
-        }
+        for (TextureAtlasSprite sprite : animatedSprites) markTextureUsed(sprite);
+    }
+
+    /**
+     * Marks {@code icon} as used this frame, so it keeps animating.
+     */
+    static void markTextureUsed(IIcon icon) {
+        if (ANGELICA) AngelicaTextures.markActive(icon);
+        else ClientProxy.markTextureUsed(icon);
     }
 
     /**
