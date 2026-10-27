@@ -3362,7 +3362,7 @@ public class StructureUtility {
 
     static <T> boolean iterateV2(IStructureElement<T>[] elements, World world, ExtendedFacing extendedFacing,
             int basePositionX, int basePositionY, int basePositionZ, int basePositionA, int basePositionB,
-            int basePositionC, IStructureWalker<T> predicate, String iterateType) {
+            int basePositionC, IStructureWalker<T> predicate, Object context, String iterateType) {
         // change base position to base offset
         basePositionA = -basePositionA;
         basePositionB = -basePositionB;
@@ -3401,7 +3401,8 @@ public class StructureUtility {
                                 abc[0] - basePositionA,
                                 abc[1] - basePositionB,
                                 abc[2] - basePositionC,
-                                element);
+                                element,
+                                context);
                     }
                     if (!predicate.visit(element, world, xyz[0], xyz[1], xyz[2], abc[0], abc[1], abc[2])) {
                         if (StructureLibAPI.isDebugEnabled()) {
