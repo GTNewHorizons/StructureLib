@@ -60,6 +60,18 @@ structurelib.autoplace.error.no_item_stack=§cSuggested to place block by using 
 structurelib.autoplace.warning.no_explicit_channel=§6This structure depends on nonexistent sub channel §r%s§6. Using master channel instead.
 structurelib.autoplace.missing_block=§cMissing block: %s
 
+structurelib.hologram.expected=Expected: %s
+structurelib.hologram.layer=%s: layer %s of %s
+structurelib.hologram.layerMode.all=All layers
+structurelib.hologram.layerMode.below=Layer and below
+structurelib.hologram.layerMode.single=Single layer
+structurelib.hologram.mustBeEmpty=Must be empty
+structurelib.hologram.wrongBlock=Does not fit the structure
+structurelib.key.category=StructureLib
+structurelib.key.hologramLayerDown=Hologram Layer Down
+structurelib.key.hologramLayerMode=Cycle Hologram Layer Mode
+structurelib.key.hologramLayerUp=Hologram Layer Up
+
 structurelib.blockhint.desc.0=Helps while building
 structurelib.blockhint.0.name=Hint 1 dot
 structurelib.blockhint.1.name=Hint 2 dot

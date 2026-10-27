@@ -1,11 +1,16 @@
 package com.gtnewhorizon.structurelib.preview;
 
+import java.util.List;
+import java.util.StringJoiner;
+
 import javax.annotation.Nullable;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.renderer.culling.Frustrum;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.DirectTessellator;
@@ -35,12 +40,20 @@ import it.unimi.dsi.fastutil.longs.LongSet;
  * first update walks the whole structure through the controller, recording each cell's element and the object the walk
  * passes to it; later updates judge only the cells that changed. The client reads an unloaded chunk as air, so its
  * cells start as ghosts and are judged again when the chunk arrives.
+ * <p>
+ * A hologram shows all its layers, a single layer, or a layer and those below it.
  */
 @SideOnly(Side.CLIENT)
 final class StructureHologram {
 
     private static final double MAX_SPECIAL_TILE_DISTANCE_SQ = 64 * 64;
     private static final double BOX_GROW = 0.005;
+
+    enum LayerMode {
+        ALL,
+        SINGLE,
+        BELOW
+    }
 
     final int dimension, x, y, z;
     final ExtendedFacing facing;
@@ -54,6 +67,11 @@ final class StructureHologram {
     private VisitRecorder walk;
     @Nullable
     private IVertexArrayObject boxes;
+    private LayerMode layerMode = LayerMode.ALL;
+    private int layer;
+    private long reasonCell;
+    @Nullable
+    private String reason;
 
     StructureHologram(int dimension, int x, int y, int z, ExtendedFacing facing, ItemStack trigger,
             StructureSnapshot snapshot) {
@@ -65,10 +83,104 @@ final class StructureHologram {
         this.trigger = trigger.copy();
         this.snapshot = snapshot;
         this.mesh = StructurePreviews.createMesh(snapshot, this::isGhost, true);
+        this.layer = snapshot.minY();
     }
 
     private boolean isGhost(int lx, int ly, int lz) {
         return ghosts.contains(CoordinatePacker.pack(lx, ly, lz));
+    }
+
+    /**
+     * The world box the hologram covers.
+     */
+    AxisAlignedBB bounds() {
+        return AxisAlignedBB.getBoundingBox(
+                x + snapshot.minX(),
+                y + snapshot.minY(),
+                z + snapshot.minZ(),
+                x + snapshot.maxX() + 1,
+                y + snapshot.maxY() + 1,
+                z + snapshot.maxZ() + 1);
+    }
+
+    LayerMode layerMode() {
+        return layerMode;
+    }
+
+    /**
+     * The shown layer, counted from 1 at the bottom of the structure.
+     */
+    int layerNumber() {
+        return layer - snapshot.minY() + 1;
+    }
+
+    int layerCount() {
+        return snapshot.maxY() - snapshot.minY() + 1;
+    }
+
+    /**
+     * Switches to the next layer mode: all layers, a single layer, then a layer and those below it.
+     */
+    void cycleLayerMode() {
+        layerMode = LayerMode.values()[(layerMode.ordinal() + 1) % LayerMode.values().length];
+        rebuildBoxes();
+    }
+
+    /**
+     * Moves the shown layer up by {@code delta} layers, within the structure, unless all layers are shown.
+     */
+    void moveLayer(int delta) {
+        if (layerMode == LayerMode.ALL) return;
+        layer = Math.max(snapshot.minY(), Math.min(snapshot.maxY(), layer + delta));
+        rebuildBoxes();
+    }
+
+    private int lowestShownLayer() {
+        return layerMode == LayerMode.SINGLE ? layer : Integer.MIN_VALUE;
+    }
+
+    private int highestShownLayer() {
+        return layerMode == LayerMode.ALL ? Integer.MAX_VALUE : layer;
+    }
+
+    /**
+     * What the element of the shown failing cell at {@code wx wy wz} expects there, or null if the cell is not a shown
+     * failing cell.
+     */
+    @Nullable
+    String reasonAt(int wx, int wy, int wz) {
+        int ly = wy - y;
+        if (walk == null || ly < lowestShownLayer() || ly > highestShownLayer()) return null;
+        if (!errors.contains(CoordinatePacker.pack(wx - x, ly, wz - z))) return null;
+        long pos = CoordinatePacker.pack(wx, wy, wz);
+        if (reason == null || reasonCell != pos) {
+            reason = describeCell(pos, wx - x, ly, wz - z);
+            reasonCell = pos;
+        }
+        return reason;
+    }
+
+    private String describeCell(long pos, int lx, int ly, int lz) {
+        List<String> expected = describe(walk.visits().get(pos).element(), walk.contexts().get(pos));
+        if (expected == null || expected.isEmpty()) {
+            boolean mustBeEmpty = snapshot.getBlock(lx, ly, lz) == Blocks.air;
+            return StatCollector.translateToLocal(
+                    mustBeEmpty ? "structurelib.hologram.mustBeEmpty" : "structurelib.hologram.wrongBlock");
+        }
+        StringJoiner names = new StringJoiner(", ");
+        for (String key : expected) names.add(StatCollector.translateToLocal(key));
+        return StatCollector.translateToLocalFormatted("structurelib.hologram.expected", names.toString());
+    }
+
+    @Nullable
+    @SuppressWarnings("unchecked")
+    private static List<String> describe(IStructureElement<?> element, Object context) {
+        try {
+            return ((IStructureElement<Object>) element).getDescription(context);
+        } catch (RuntimeException e) {
+            StructureLib.LOGGER.debug("Describing a hologram cell's element failed", e);
+            return null;
+        }
     }
 
     /**
@@ -179,17 +291,21 @@ final class StructureHologram {
         if (boxes != null) boxes.delete();
         boxes = null;
         if (errors.isEmpty()) return;
+        int lowest = lowestShownLayer(), highest = highestShownLayer();
         DirectTessellator tess = TessellatorManager.startCapturingDirect(DefaultVertexFormat.POSITION_COLOR);
         tess.startDrawingQuads();
         tess.setColorRGBA(255, 40, 40, 255);
         double size = 1 + 2 * BOX_GROW;
         for (long cell : errors) {
+            int ly = CoordinatePacker.unpackY(cell);
+            if (ly < lowest || ly > highest) continue;
             double x0 = CoordinatePacker.unpackX(cell) - BOX_GROW, y0 = CoordinatePacker.unpackY(cell) - BOX_GROW,
                     z0 = CoordinatePacker.unpackZ(cell) - BOX_GROW;
             for (int face = 0; face < 6; face++) StructureMesh.emitCubeFace(tess, face, x0, y0, z0, size, null);
         }
         tess.draw();
-        boxes = TessellatorManager.stopCapturingDirectToVBO(VertexBufferType.IMMUTABLE);
+        if (tess.isEmpty()) TessellatorManager.stopCapturingDirect();
+        else boxes = TessellatorManager.stopCapturingDirectToVBO(VertexBufferType.IMMUTABLE);
     }
 
     void markAnimatedTextures() {
@@ -204,7 +320,7 @@ final class StructureHologram {
             double minX = x + (section.x() << 4), minY = y + (section.y() << 4), minZ = z + (section.z() << 4);
             if (!frustum.isBoxInFrustum(minX, minY, minZ, minX + 16, minY + 16, minZ + 16)) continue;
             for (int pass = 0; pass < StructureMesh.PASSES; pass++)
-                section.draw(pass, Integer.MIN_VALUE, Integer.MAX_VALUE);
+                section.draw(pass, lowestShownLayer(), highestShownLayer());
         }
     }
 
@@ -213,7 +329,7 @@ final class StructureHologram {
      * matrix translated to the controller.
      */
     void drawSpecialTiles(Frustrum frustum, double cameraX, double cameraY, double cameraZ) {
-        mesh.renderSpecialTiles(Integer.MIN_VALUE, Integer.MAX_VALUE, (lx, ly, lz) -> {
+        mesh.renderSpecialTiles(lowestShownLayer(), highestShownLayer(), (lx, ly, lz) -> {
             double dx = x + lx + 0.5 - cameraX, dy = y + ly + 0.5 - cameraY, dz = z + lz + 0.5 - cameraZ;
             return dx * dx + dy * dy + dz * dz <= MAX_SPECIAL_TILE_DISTANCE_SQ
                     && frustum.isBoxInFrustum(x + lx, y + ly, z + lz, x + lx + 1, y + ly + 1, z + lz + 1);

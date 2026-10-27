@@ -3,6 +3,7 @@ package com.gtnewhorizon.structurelib.preview;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -10,23 +11,29 @@ import javax.annotation.Nullable;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.renderer.culling.Frustrum;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.texture.TextureMap;
+import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.StatCollector;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.IWorldAccess;
 import net.minecraft.world.World;
+import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.world.WorldEvent;
 
+import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 
@@ -38,9 +45,11 @@ import com.gtnewhorizon.structurelib.alignment.constructable.ConstructableUtilit
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 
+import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.InputEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.FMLNetworkEvent;
 import cpw.mods.fml.relauncher.Side;
@@ -52,14 +61,38 @@ import cpw.mods.fml.relauncher.SideOnly;
  * Block changes inside a hologram's bounds are recorded, and the changed cells are judged again at the end of the
  * client tick. A hologram turns off when its structure is complete, when its controller is gone or turned, and when the
  * player leaves its dimension. Holograms draw as a translucent overlay after the world.
+ * <p>
+ * Layer keybinds, unbound by default, change which layers the hologram the player is looking at shows. Looking at a
+ * failing cell shows what its element expects there.
  */
 @SideOnly(Side.CLIENT)
 public final class StructureHolograms {
 
     private static final float ALPHA = 0.6f;
     private static final float BOX_ALPHA = 0.35f;
+    private static final int REASON_COLOR = 0xFF6060;
+    private static final int STATUS_COLOR = 0xFFFFFF;
+
+    private static final double LAYER_KEY_REACH = 64;
+    private static final long STATUS_MILLIS = 2000;
 
     private static final List<StructureHologram> HOLOGRAMS = new ArrayList<>();
+    private static final KeyBinding LAYER_MODE_KEY = new KeyBinding(
+            "structurelib.key.hologramLayerMode",
+            Keyboard.KEY_NONE,
+            "structurelib.key.category");
+    private static final KeyBinding LAYER_UP_KEY = new KeyBinding(
+            "structurelib.key.hologramLayerUp",
+            Keyboard.KEY_NONE,
+            "structurelib.key.category");
+    private static final KeyBinding LAYER_DOWN_KEY = new KeyBinding(
+            "structurelib.key.hologramLayerDown",
+            Keyboard.KEY_NONE,
+            "structurelib.key.category");
+
+    @Nullable
+    private static String status;
+    private static long statusUntil;
 
     private StructureHolograms() {}
 
@@ -67,6 +100,9 @@ public final class StructureHolograms {
         StructureHolograms handler = new StructureHolograms();
         FMLCommonHandler.instance().bus().register(handler);
         MinecraftForge.EVENT_BUS.register(handler);
+        ClientRegistry.registerKeyBinding(LAYER_MODE_KEY);
+        ClientRegistry.registerKeyBinding(LAYER_UP_KEY);
+        ClientRegistry.registerKeyBinding(LAYER_DOWN_KEY);
     }
 
     /**
@@ -167,6 +203,89 @@ public final class StructureHolograms {
                     .warn("Updating the hologram at {} {} {} failed", hologram.x, hologram.y, hologram.z, ex);
             return false;
         }
+    }
+
+    @SubscribeEvent
+    public void onKeyInput(InputEvent.KeyInputEvent e) {
+        boolean mode = LAYER_MODE_KEY.isPressed(), up = LAYER_UP_KEY.isPressed(), down = LAYER_DOWN_KEY.isPressed();
+        if (!mode && !up && !down) return;
+        StructureHologram hologram = lookedAt();
+        if (hologram == null) return;
+        if (mode) hologram.cycleLayerMode();
+        if (up) hologram.moveLayer(1);
+        if (down) hologram.moveLayer(-1);
+        showStatus(hologram);
+    }
+
+    /**
+     * The nearest hologram in the player's dimension that the player's line of sight passes through, within reach.
+     */
+    @Nullable
+    private static StructureHologram lookedAt() {
+        EntityPlayer player = Minecraft.getMinecraft().thePlayer;
+        if (player == null) return null;
+        Vec3 eye = player.getPosition(1f);
+        eye.yCoord += player.getEyeHeight();
+        Vec3 look = player.getLook(1f);
+        Vec3 end = eye
+                .addVector(look.xCoord * LAYER_KEY_REACH, look.yCoord * LAYER_KEY_REACH, look.zCoord * LAYER_KEY_REACH);
+        StructureHologram nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (StructureHologram hologram : HOLOGRAMS) {
+            if (hologram.dimension != player.dimension) continue;
+            AxisAlignedBB bounds = hologram.bounds();
+            double distance;
+            if (bounds.isVecInside(eye)) distance = 0;
+            else {
+                MovingObjectPosition hit = bounds.calculateIntercept(eye, end);
+                if (hit == null) continue;
+                distance = hit.hitVec.distanceTo(eye);
+            }
+            if (distance < nearestDistance) {
+                nearest = hologram;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
+    }
+
+    private static void showStatus(StructureHologram hologram) {
+        String mode = StatCollector.translateToLocal(
+                "structurelib.hologram.layerMode." + hologram.layerMode().name().toLowerCase(Locale.ROOT));
+        status = hologram.layerMode() == StructureHologram.LayerMode.ALL ? mode
+                : StatCollector.translateToLocalFormatted(
+                        "structurelib.hologram.layer",
+                        mode,
+                        hologram.layerNumber(),
+                        hologram.layerCount());
+        statusUntil = System.currentTimeMillis() + STATUS_MILLIS;
+    }
+
+    @SubscribeEvent
+    public void onRenderOverlay(RenderGameOverlayEvent.Post e) {
+        if (e.type != RenderGameOverlayEvent.ElementType.CROSSHAIRS || HOLOGRAMS.isEmpty()) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        FontRenderer font = mc.fontRenderer;
+        int centreX = e.resolution.getScaledWidth() / 2, lineY = e.resolution.getScaledHeight() / 2 + 8;
+        String reason = reasonLookedAt(mc.objectMouseOver);
+        if (reason != null) {
+            font.drawStringWithShadow(reason, centreX - font.getStringWidth(reason) / 2, lineY, REASON_COLOR);
+            lineY += font.FONT_HEIGHT + 2;
+        }
+        if (status != null && System.currentTimeMillis() < statusUntil)
+            font.drawStringWithShadow(status, centreX - font.getStringWidth(status) / 2, lineY, STATUS_COLOR);
+    }
+
+    @Nullable
+    private static String reasonLookedAt(@Nullable MovingObjectPosition target) {
+        if (target == null || target.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return null;
+        int dimension = Minecraft.getMinecraft().theWorld.provider.dimensionId;
+        for (StructureHologram hologram : HOLOGRAMS) {
+            if (hologram.dimension != dimension) continue;
+            String reason = hologram.reasonAt(target.blockX, target.blockY, target.blockZ);
+            if (reason != null) return reason;
+        }
+        return null;
     }
 
     @SubscribeEvent
