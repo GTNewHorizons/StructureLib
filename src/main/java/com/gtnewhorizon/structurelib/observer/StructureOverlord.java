@@ -33,6 +33,10 @@ public final class StructureOverlord {
     private final Thread owner;
     private final Long2ObjectOpenHashMap<ObservedSection> sections = new Long2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<ObservationRecord> records = new Int2ObjectOpenHashMap<>();
+    /**
+     * {@code { id }} for each record, shared by every cell that record alone observes.
+     */
+    private final Int2ObjectOpenHashMap<int[]> alone = new Int2ObjectOpenHashMap<>();
     private int nextRecordId;
     private LongOpenHashSet pending = new LongOpenHashSet(), dirty = new LongOpenHashSet();
     private LongOpenHashSet forced = new LongOpenHashSet(), dirtyForced = new LongOpenHashSet();
@@ -94,7 +98,7 @@ public final class StructureOverlord {
                         CoordinatePacker.unpackZ(cell));
             }
             Arrays.sort(local);
-            section.add(record.id, local);
+            section.add(record.id, local, alone.computeIfAbsent(record.id, id -> new int[] { id }));
             observedCells += section.size() - before;
             for (int i = 0; i < sectionCells.size(); i++) {
                 long cell = sectionCells.getLong(i);
@@ -203,6 +207,7 @@ public final class StructureOverlord {
             observedCells -= before - section.size();
         }
         records.remove(record.id);
+        alone.remove(record.id);
         record.cells.clear();
         record.changed.clear();
         record.id = -1;

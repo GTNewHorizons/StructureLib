@@ -16,6 +16,7 @@ import it.unimi.dsi.fastutil.ints.IntArrays;
 final class ObservedSection {
 
     private static final short[] NO_CELLS = {};
+    private static final int[] NO_OBSERVERS = {};
     static final long NEVER = -1;
 
     private short[] local = NO_CELLS;
@@ -99,8 +100,9 @@ final class ObservedSection {
 
     /**
      * Makes {@code record} observe the cells {@code cells} of this section, which must be sorted and distinct.
+     * {@code alone} is {@code { record }}, shared by every cell {@code record} alone observes.
      */
-    void add(int record, short[] cells) {
+    void add(int record, short[] cells, int[] alone) {
         int n = local.length;
         short[] merged = new short[n + cells.length];
         int size = 0;
@@ -112,7 +114,7 @@ final class ObservedSection {
                 b++;
             }
         }
-        rebuild(Arrays.copyOf(merged, size), record, cells, true);
+        rebuild(Arrays.copyOf(merged, size), record, cells, alone);
     }
 
     /**
@@ -124,7 +126,7 @@ final class ObservedSection {
         for (int i = 0; i < local.length; i++) if (!dropped(i, record, cells)) kept++;
         short[] remaining = new short[kept];
         for (int i = 0, k = 0; i < local.length; i++) if (!dropped(i, record, cells)) remaining[k++] = local[i];
-        rebuild(remaining, record, cells, false);
+        rebuild(remaining, record, cells, null);
         return local.length == 0;
     }
 
@@ -136,7 +138,11 @@ final class ObservedSection {
         return observers[i].length == 1 && observers[i][0] == record;
     }
 
-    private void rebuild(short[] newLocal, int record, short[] cells, boolean adding) {
+    /**
+     * Rebuilds the arrays for the cells {@code newLocal}, adding {@code record} as an observer of {@code cells} if
+     * {@code alone} is given, and removing it otherwise.
+     */
+    private void rebuild(short[] newLocal, int record, short[] cells, int[] alone) {
         int n = newLocal.length;
         int[][] newObservers = new int[n][];
         Block[] newBlock = new Block[n];
@@ -145,10 +151,10 @@ final class ObservedSection {
         byte[] newFlags = new byte[n];
         for (int i = 0; i < n; i++) {
             int old = find(newLocal[i]);
-            int[] observing = old >= 0 ? observers[old] : new int[0];
+            int[] observing = old >= 0 ? observers[old] : NO_OBSERVERS;
             boolean listed = cells == null || Arrays.binarySearch(cells, newLocal[i]) >= 0;
-            if (adding && listed) observing = with(observing, record);
-            else if (!adding && listed) observing = without(observing, record);
+            if (alone != null && listed) observing = observing.length == 0 ? alone : with(observing, record);
+            else if (alone == null && listed) observing = without(observing, record);
             newObservers[i] = observing;
             if (old >= 0) {
                 newBlock[i] = block[old];
