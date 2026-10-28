@@ -27,10 +27,10 @@ public final class CellMatchers {
     public static final ICellMatcher NOT_AIR = (state, probe) -> state.has(CellState.AIR) ? ICellMatcher.FAIL : 0;
 
     /**
-     * Whether a block class overrides {@link Block#getDamageValue}. A method lookup resolves only that method, while
+     * Whether a block class overrides {@link Block#getDamageValue}. Found by method lookup where possible, as
      * {@code getDeclaredMethods} loads the types of every method and fails on a server for blocks whose methods name
-     * client-only classes, so the scan is kept for classes the lookup cannot reach, and a class whose scan fails counts
-     * as overriding.
+     * client-only classes. Non-public classes, which the lookup cannot reach, are scanned, and a failed scan counts as
+     * overriding.
      */
     private static final ClassValue<Boolean> DAMAGE_VALUE_OVERRIDES = new ClassValue<Boolean>() {
 
@@ -46,9 +46,9 @@ public final class CellMatchers {
         }
     };
     private static final MethodHandles.Lookup LOOKUP = MethodHandles.publicLookup();
-    private static final String[] DAMAGE_VALUE_NAMES = { "getDamageValue", "func_149643_k" };
     private static final Class<?>[] DAMAGE_VALUE_PARAMETERS = { World.class, int.class, int.class, int.class };
     private static final MethodType DAMAGE_VALUE_TYPE = MethodType.methodType(int.class, DAMAGE_VALUE_PARAMETERS);
+    private static final String DAMAGE_VALUE_NAME = damageValueName();
 
     private CellMatchers() {}
 
@@ -67,22 +67,29 @@ public final class CellMatchers {
         return DAMAGE_VALUE_OVERRIDES.get(type);
     }
 
+    private static String damageValueName() {
+        try {
+            LOOKUP.findVirtual(Block.class, "getDamageValue", DAMAGE_VALUE_TYPE);
+            return "getDamageValue";
+        } catch (ReflectiveOperationException e) {
+            return "func_149643_k";
+        }
+    }
+
     @Nullable
     private static Class<?> damageValueDeclarer(Class<?> type) {
-        for (String name : DAMAGE_VALUE_NAMES) {
-            try {
-                return LOOKUP.revealDirect(LOOKUP.findVirtual(type, name, DAMAGE_VALUE_TYPE)).getDeclaringClass();
-            } catch (NoSuchMethodException ignored) {} catch (IllegalAccessException | IllegalArgumentException e) {
-                return null;
-            }
+        try {
+            return LOOKUP.revealDirect(LOOKUP.findVirtual(type, DAMAGE_VALUE_NAME, DAMAGE_VALUE_TYPE))
+                    .getDeclaringClass();
+        } catch (ReflectiveOperationException | IllegalArgumentException e) {
+            return null;
         }
-        return null;
     }
 
     private static boolean scanForOverride(Class<?> type) {
         for (Class<?> c = type; c != Block.class && c != null; c = c.getSuperclass()) {
             for (Method method : c.getDeclaredMethods()) {
-                if (Arrays.asList(DAMAGE_VALUE_NAMES).contains(method.getName())
+                if (method.getName().equals(DAMAGE_VALUE_NAME)
                         && Arrays.equals(method.getParameterTypes(), DAMAGE_VALUE_PARAMETERS))
                     return true;
             }
