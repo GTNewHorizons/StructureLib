@@ -118,6 +118,15 @@ public final class StructureOverlords {
     }
 
     /**
+     * Reports that the block at {@code x y z} was written without going through {@link World#setBlock}. Structures are
+     * told only if its capture differs. Safe from any thread.
+     */
+    public static void notifyBlockChanged(World world, int x, int y, int z) {
+        StructureOverlord overlord = get(world);
+        if (overlord != null) overlord.onCellChanged(x, y, z);
+    }
+
+    /**
      * Reports that the section {@code cx cy cz} was written without going through {@link World#setBlock}. Safe from any
      * thread.
      */
