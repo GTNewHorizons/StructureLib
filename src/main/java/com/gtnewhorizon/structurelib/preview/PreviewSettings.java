@@ -3,6 +3,7 @@ package com.gtnewhorizon.structurelib.preview;
 import java.util.Collections;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 import net.minecraft.item.ItemStack;
 
@@ -26,6 +27,15 @@ public record PreviewSettings(int stackSize, Map<String, Integer> channels, Exte
     public PreviewSettings {
         if (stackSize < 1) throw new IllegalArgumentException("stackSize must be at least 1, was " + stackSize);
         channels = Collections.unmodifiableMap(new TreeMap<>(channels));
+    }
+
+    /**
+     * The settings the projector {@code trigger} carries, with {@code facing}. The inverse of {@link #createTrigger}.
+     */
+    public static PreviewSettings of(ItemStack trigger, ExtendedFacing facing) {
+        Map<String, Integer> channels = ChannelDataAccessor.iterateChannelData(trigger)
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        return new PreviewSettings(Math.max(trigger.stackSize, 1), channels, facing);
     }
 
     /**

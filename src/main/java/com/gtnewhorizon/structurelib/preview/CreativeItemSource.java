@@ -43,6 +43,17 @@ public final class CreativeItemSource implements IItemSource {
         return Collections.emptyMap();
     }
 
+    /**
+     * Copies of every listed item that {@code predicate} accepts.
+     */
+    public List<ItemStack> allMatching(Predicate<ItemStack> predicate) {
+        List<ItemStack> result = new ArrayList<>();
+        for (ItemStack stack : items()) {
+            if (predicate.test(stack)) result.add(stack.copy());
+        }
+        return result;
+    }
+
     @Override
     public boolean takeOne(ItemStack stack, boolean simulate) {
         return true;

@@ -2275,6 +2275,11 @@ public class StructureUtility {
         return new IStructureElementDeferred<T>() {
 
             @Override
+            public IStructureElement<T> resolve(T t) {
+                return to.get();
+            }
+
+            @Override
             public boolean check(T t, World world, int x, int y, int z) {
                 return to.get().check(t, world, x, y, z);
             }
@@ -2331,6 +2336,11 @@ public class StructureUtility {
             throw new IllegalArgumentException();
         }
         return new IStructureElementDeferred<T>() {
+
+            @Override
+            public IStructureElement<T> resolve(T t) {
+                return to.apply(t);
+            }
 
             @Override
             public boolean check(T t, World world, int x, int y, int z) {

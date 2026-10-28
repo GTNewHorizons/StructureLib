@@ -28,6 +28,7 @@ import net.minecraftforge.event.world.WorldEvent;
 import org.apache.commons.lang3.tuple.Pair;
 
 import com.gtnewhorizon.structurelib.item.ItemConstructableTrigger;
+import com.gtnewhorizon.structurelib.nei.NEIStructureLibConfig;
 import com.gtnewhorizon.structurelib.net.RegistryOrderSyncMessage;
 import com.gtnewhorizon.structurelib.net.SetChannelDataMessage;
 import com.gtnewhorizon.structurelib.preview.HologramToggle;
@@ -40,6 +41,7 @@ import com.gtnewhorizon.structurelib.preview.VisitRecorder;
 import cpw.mods.fml.client.config.GuiConfig;
 import cpw.mods.fml.client.event.ConfigChangedEvent;
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.event.FMLLoadCompleteEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.eventhandler.EventPriority;
@@ -167,6 +169,7 @@ public class ClientProxy extends CommonProxy {
         StructurePreviews.init();
         StructureHolograms.init();
         TemporaryHints.init();
+        if (Loader.isModLoaded("NotEnoughItems")) NEIStructureLibConfig.registerHandlerInfo();
     }
 
     public static void markTextureUsed(IIcon icon) {

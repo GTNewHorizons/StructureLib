@@ -21,8 +21,11 @@ import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IIcon;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.Vec3;
 import net.minecraftforge.client.ForgeHooksClient;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.DirectTessellator;
@@ -34,6 +37,8 @@ import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormat;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.ClientProxy;
 import com.gtnewhorizon.structurelib.StructureLib;
+import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
+import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizons.angelica.api.TextureServices;
 
 import cpw.mods.fml.common.Loader;
@@ -211,6 +216,57 @@ public final class StructureMesh {
     static void markTextureUsed(IIcon icon) {
         if (ANGELICA) AngelicaTextures.markActive(icon);
         else ClientProxy.markTextureUsed(icon);
+    }
+
+    /**
+     * The item that picks the block of the structure-local cell {@code x y z}, or null if the cell is air or its block
+     * gives none.
+     */
+    @Nullable
+    public ItemStack pickBlock(int x, int y, int z) {
+        Block block = snapshot.getBlock(x, y, z);
+        if (block == Blocks.air) return null;
+        StructurePreviewWorld world = StructurePreviewWorld.get();
+        world.load(snapshot, tiles);
+        int wx = ORIGIN_X + x, wy = ORIGIN_Y + y, wz = ORIGIN_Z + z;
+        try {
+            return block.getPickBlock(
+                    new MovingObjectPosition(wx, wy, wz, 1, Vec3.createVectorHelper(wx + 0.5, wy + 0.5, wz + 0.5)),
+                    world,
+                    wx,
+                    wy,
+                    wz);
+        } catch (RuntimeException e) {
+            StructureLib.LOGGER.debug("Picking {} in a structure preview failed", block, e);
+            return null;
+        }
+    }
+
+    /**
+     * The items the element of the structure-local cell {@code x y z} accepts there when built with {@code trigger}, or
+     * an empty list if the cell has no element or it cannot tell.
+     */
+    @SuppressWarnings("unchecked")
+    public List<ItemStack> candidates(int x, int y, int z, ItemStack trigger) {
+        StructureSnapshot.CellVisit visit = snapshot.getVisit(x, y, z);
+        if (visit == null) return Collections.emptyList();
+        StructurePreviewWorld world = StructurePreviewWorld.get();
+        world.load(snapshot, tiles);
+        try {
+            IStructureElement.BlocksToPlace blocks = ((IStructureElement<Object>) visit.element()).getBlocksToPlace(
+                    visit.context(),
+                    world,
+                    ORIGIN_X + x,
+                    ORIGIN_Y + y,
+                    ORIGIN_Z + z,
+                    trigger,
+                    AutoPlaceEnvironment.fromLegacy(CreativeItemSource.INSTANCE, world.player(), chat -> {}));
+            return blocks == null ? Collections.emptyList()
+                    : CreativeItemSource.INSTANCE.allMatching(blocks.getPredicate());
+        } catch (RuntimeException e) {
+            StructureLib.LOGGER.debug("Listing the candidates of a structure preview cell failed", e);
+            return Collections.emptyList();
+        }
     }
 
     /**

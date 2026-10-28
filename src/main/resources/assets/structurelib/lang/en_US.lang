@@ -71,6 +71,15 @@ structurelib.key.category=StructureLib
 structurelib.key.hologramLayerDown=Hologram Layer Down
 structurelib.key.hologramLayerMode=Cycle Hologram Layer Mode
 structurelib.key.hologramLayerUp=Hologram Layer Up
+structurelib.preview.channelUnset=Follows tier
+structurelib.preview.copyChannels=Copy the channels to the held projector
+structurelib.preview.layer=Layer
+structurelib.preview.layerAll=All
+structurelib.preview.name=Structure
+structurelib.preview.noProjector=Hold a projector to copy the channels to it.
+structurelib.preview.project=Project as a hologram at the block in view
+structurelib.preview.tier=Tier
+structurelib.preview.unavailable=No preview available
 
 structurelib.blockhint.desc.0=Helps while building
 structurelib.blockhint.0.name=Hint 1 dot

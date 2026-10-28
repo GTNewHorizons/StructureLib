@@ -11,6 +11,9 @@ import net.minecraft.world.World;
 
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.constructable.ConstructableUtility;
+import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
+import com.gtnewhorizon.structurelib.alignment.constructable.IConstructableProvider;
+import com.gtnewhorizon.structurelib.alignment.constructable.IMultiblockInfoContainer;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 
 /**
@@ -42,6 +45,23 @@ public interface IStructurePreviewSource {
         IAlignment alignment = tile == null ? null : ConstructableUtility.alignmentOf(tile);
         if (alignment != null && alignment.isNewExtendedFacingValid(facing)) alignment.setExtendedFacing(facing);
         return tile;
+    }
+
+    /**
+     * Whether {@code controller} places a controller that has a structure, checked without building it. Runs on the
+     * client thread for every item NEI lists, so it should be cheap.
+     * <p>
+     * The default creates the block item's tile entity in {@code world} and checks for a structure the way the
+     * projector does.
+     */
+    default boolean isController(World world, ItemStack controller) {
+        if (!(controller.getItem() instanceof ItemBlock item)) return false;
+        Block block = item.field_150939_a;
+        int meta = item.getMetadata(controller.getItemDamage());
+        if (!block.hasTileEntity(meta)) return false;
+        TileEntity tile = block.createTileEntity(world, meta);
+        return tile instanceof IConstructable || tile instanceof IConstructableProvider
+                || tile != null && IMultiblockInfoContainer.contains(tile.getClass());
     }
 
     default void beforeBuild(TileEntity controller, ItemStack trigger) {}

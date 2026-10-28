@@ -4,8 +4,6 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
 
@@ -22,6 +20,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.StatCollector;
 import net.minecraft.util.Vec3;
@@ -40,7 +39,6 @@ import org.lwjgl.opengl.GL14;
 import com.gtnewhorizon.structurelib.ConfigurationHandler;
 import com.gtnewhorizon.structurelib.StructureLib;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
-import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
 import com.gtnewhorizon.structurelib.alignment.constructable.ConstructableUtility;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -56,14 +54,16 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
 /**
- * The controller holograms of the client, toggled with the projector.
+ * The client's holograms: controller holograms toggled with the projector, and free holograms projected from the NEI
+ * preview with no controller placed.
  * <p>
  * Block changes inside a hologram's bounds are recorded, and the changed cells are judged again at the end of the
- * client tick. A hologram turns off when its structure is complete, when its controller is gone or turned, and when the
- * player leaves its dimension. Holograms draw as a translucent overlay after the world.
+ * client tick. A controller hologram turns off when its structure is complete, when its controller is gone or turned,
+ * and when the player leaves its dimension. A free hologram becomes a controller hologram once a controller is placed
+ * in its controller cell. Holograms draw as a translucent overlay after the world.
  * <p>
- * Layer keybinds, unbound by default, change which layers the hologram the player is looking at shows. Looking at a
- * failing cell shows what its element expects there.
+ * Layer keybinds, unbound by default, change the shown layers of the hologram in the player's line of sight. Looking at
+ * a failing cell shows what its element expects there.
  */
 @SideOnly(Side.CLIENT)
 public final class StructureHolograms {
@@ -75,6 +75,13 @@ public final class StructureHolograms {
 
     private static final double LAYER_KEY_REACH = 64;
     private static final long STATUS_MILLIS = 2000;
+
+    private static final double PROJECT_REACH = 10;
+    /**
+     * The front of a projected controller, facing a player who looks south, west, north and east.
+     */
+    private static final ForgeDirection[] FRONT_FACING_PLAYER = { ForgeDirection.NORTH, ForgeDirection.EAST,
+            ForgeDirection.SOUTH, ForgeDirection.WEST };
 
     private static final List<StructureHologram> HOLOGRAMS = new ArrayList<>();
     private static final KeyBinding LAYER_MODE_KEY = new KeyBinding(
@@ -127,15 +134,63 @@ public final class StructureHolograms {
                 y,
                 z);
         if (stack == null) return HologramToggle.UNAVAILABLE;
-        Map<String, Integer> channels = ChannelDataAccessor.iterateChannelData(trigger)
-                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-        StructureSnapshot snapshot = StructurePreviews
-                .getSnapshot(stack, new PreviewSettings(Math.max(trigger.stackSize, 1), channels, facing));
+        StructureSnapshot snapshot = StructurePreviews.getSnapshot(stack, PreviewSettings.of(trigger, facing));
         if (snapshot == null) return HologramToggle.UNAVAILABLE;
+        add(new StructureHologram(world.provider.dimensionId, x, y, z, facing, null, trigger, snapshot));
+        return HologramToggle.SHOWN;
+    }
+
+    /**
+     * Shows the free hologram of the structure {@code controller} places, built with the projector {@code trigger},
+     * facing the player and standing on the block the player looks at. A free hologram of the same controller is
+     * replaced, or turned off if it already shows exactly this.
+     */
+    public static HologramToggle project(ItemStack controller, ItemStack trigger) {
+        Minecraft mc = Minecraft.getMinecraft();
+        EntityPlayer player = mc.thePlayer;
+        World world = mc.theWorld;
+        int quadrant = MathHelper.floor_double(player.rotationYaw * 4 / 360 + 0.5) & 3;
+        ExtendedFacing facing = ExtendedFacing.of(FRONT_FACING_PLAYER[quadrant]);
+        StructureSnapshot snapshot = StructurePreviews.getSnapshot(controller, PreviewSettings.of(trigger, facing));
+        if (snapshot == null) return HologramToggle.UNAVAILABLE;
+        MovingObjectPosition hit = player.rayTrace(PROJECT_REACH, 1f);
+        int x, y, z;
+        if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
+            x = hit.blockX;
+            y = hit.blockY + 1;
+            z = hit.blockZ;
+        } else {
+            Vec3 look = player.getLookVec();
+            x = MathHelper.floor_double(player.posX + look.xCoord * 2);
+            z = MathHelper.floor_double(player.posZ + look.zCoord * 2);
+            y = world.getPrecipitationHeight(x, z);
+        }
+        y -= snapshot.minY();
+        int dimension = world.provider.dimensionId;
+        for (StructureHologram hologram : HOLOGRAMS) {
+            if (hologram.freeController == null || !sameItem(hologram.freeController, controller)) continue;
+            remove(hologram);
+            if (hologram.dimension == dimension && hologram.x == x
+                    && hologram.y == y
+                    && hologram.z == z
+                    && hologram.facing == facing
+                    && ItemStack.areItemStacksEqual(hologram.trigger(), trigger))
+                return HologramToggle.HIDDEN;
+            break;
+        }
+        add(new StructureHologram(dimension, x, y, z, facing, controller, trigger, snapshot));
+        return HologramToggle.SHOWN;
+    }
+
+    private static boolean sameItem(ItemStack a, ItemStack b) {
+        return a.getItem() == b.getItem() && a.getItemDamage() == b.getItemDamage()
+                && ItemStack.areItemStackTagsEqual(a, b);
+    }
+
+    private static void add(StructureHologram hologram) {
         while (!HOLOGRAMS.isEmpty() && HOLOGRAMS.size() >= ConfigurationHandler.INSTANCE.getMaxCoexistingHologram())
             remove(HOLOGRAMS.get(0));
-        HOLOGRAMS.add(new StructureHologram(world.provider.dimensionId, x, y, z, facing, trigger, snapshot));
-        return HologramToggle.SHOWN;
+        HOLOGRAMS.add(hologram);
     }
 
     private static ExtendedFacing facingOf(TileEntity tile, int side) {
@@ -176,25 +231,49 @@ public final class StructureHolograms {
             clear();
             return;
         }
+        List<StructureHologram> placed = null;
         Iterator<StructureHologram> it = HOLOGRAMS.iterator();
         while (it.hasNext()) {
             StructureHologram hologram = it.next();
-            if (!keep(world, hologram)) {
+            if (hologram.freeController != null && hologram.dimension == world.provider.dimensionId
+                    && controllerAt(world, hologram) != null) {
+                if (placed == null) placed = new ArrayList<>();
+                placed.add(hologram);
+            } else if (!keep(world, hologram)) {
                 it.remove();
                 hologram.delete();
             }
         }
+        if (placed == null) return;
+        for (StructureHologram hologram : placed) {
+            remove(hologram);
+            TileEntity controller = world.getTileEntity(hologram.x, hologram.y, hologram.z);
+            toggle(controller, hologram.facing.getDirection().ordinal(), hologram.trigger());
+        }
+    }
+
+    /**
+     * The structure of the controller in the controller cell of {@code hologram}, or null if there is none.
+     */
+    @Nullable
+    private static IConstructable controllerAt(World world, StructureHologram hologram) {
+        if (!world.blockExists(hologram.x, hologram.y, hologram.z)) return null;
+        TileEntity tile = world.getTileEntity(hologram.x, hologram.y, hologram.z);
+        return tile == null ? null : ConstructableUtility.getConstructable(tile, hologram.facing);
     }
 
     private static boolean keep(World world, StructureHologram hologram) {
         if (hologram.dimension != world.provider.dimensionId) return false;
         if (!world.blockExists(hologram.x, hologram.y, hologram.z)) return true;
-        TileEntity tile = world.getTileEntity(hologram.x, hologram.y, hologram.z);
-        if (tile == null) return false;
-        IAlignment alignment = ConstructableUtility.alignmentOf(tile);
-        if (alignment != null && alignment.getExtendedFacing() != hologram.facing) return false;
-        IConstructable constructable = ConstructableUtility.getConstructable(tile, hologram.facing);
-        if (constructable == null) return false;
+        IConstructable constructable = null;
+        if (hologram.freeController == null) {
+            TileEntity tile = world.getTileEntity(hologram.x, hologram.y, hologram.z);
+            if (tile == null) return false;
+            IAlignment alignment = ConstructableUtility.alignmentOf(tile);
+            if (alignment != null && alignment.getExtendedFacing() != hologram.facing) return false;
+            constructable = ConstructableUtility.getConstructable(tile, hologram.facing);
+            if (constructable == null) return false;
+        }
         if (!hologram.needsUpdate()) return true;
         try {
             return !hologram.update(world, constructable);

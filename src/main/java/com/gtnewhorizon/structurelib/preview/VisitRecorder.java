@@ -14,9 +14,8 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 /**
- * Records which element visits each cell of {@code world} during a build run through {@link #record}, and optionally
- * the object the walk passes to it. While a recording runs, the hints its build spawns in {@code world} are dropped.
- * Public for FML's event bus.
+ * Records which element visits each cell of {@code world}, and the walk's context object, during a build run through
+ * {@link #record}. Hints spawned in {@code world} during a recording are dropped. Public for FML's event bus.
  */
 public final class VisitRecorder {
 
@@ -26,12 +25,9 @@ public final class VisitRecorder {
     private final Object instrument = new Object();
     private final World world;
     private final Long2ObjectMap<StructureSnapshot.CellVisit> visits = new Long2ObjectOpenHashMap<>();
-    @Nullable
-    private final Long2ObjectMap<Object> contexts;
 
-    VisitRecorder(World world, boolean recordContexts) {
+    VisitRecorder(World world) {
         this.world = world;
-        this.contexts = recordContexts ? new Long2ObjectOpenHashMap<>() : null;
     }
 
     /**
@@ -67,20 +63,10 @@ public final class VisitRecorder {
         return visits;
     }
 
-    /**
-     * The object the walk passed to the element of each visited cell, keyed like {@link #visits}, or null if this
-     * recorder does not record them.
-     */
-    @Nullable
-    Long2ObjectMap<Object> contexts() {
-        return contexts;
-    }
-
     @SubscribeEvent
     public void onVisit(StructureElementVisitedEvent e) {
         if (e.getInstrumentIdentifier() != instrument || e.getWorld() != world) return;
         long pos = CoordinatePacker.pack(e.getX(), e.getY(), e.getZ());
-        visits.put(pos, new StructureSnapshot.CellVisit(e.getElement(), e.getA(), e.getB(), e.getC()));
-        if (contexts != null) contexts.put(pos, e.getContext());
+        visits.put(pos, new StructureSnapshot.CellVisit(e.getElement(), e.getContext(), e.getA(), e.getB(), e.getC()));
     }
 }

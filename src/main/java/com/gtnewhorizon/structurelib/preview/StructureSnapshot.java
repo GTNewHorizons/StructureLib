@@ -48,10 +48,11 @@ public final class StructureSnapshot {
     }
 
     /**
-     * The element that visited a cell during the build, and the cell's position in the element's ABC coordinates.
+     * The element that visited a cell during the build, the walk's context object, and the cell's position in the
+     * element's ABC coordinates.
      */
     @Desugar
-    public record CellVisit(IStructureElement<?> element, int a, int b, int c) {}
+    public record CellVisit(IStructureElement<?> element, @Nullable Object context, int a, int b, int c) {}
 
     /**
      * An icon cube an element shows in an air cell instead of a block, with six icons in {@code ForgeDirection} order
@@ -130,6 +131,18 @@ public final class StructureSnapshot {
                     CoordinatePacker.unpackZ(key));
         }
         return local;
+    }
+
+    /**
+     * Whether {@code other} visits as many cells within the same bounds.
+     */
+    boolean sameShape(StructureSnapshot other) {
+        return visits.size() == other.visits.size() && minX == other.minX
+                && minY == other.minY
+                && minZ == other.minZ
+                && maxX == other.maxX
+                && maxY == other.maxY
+                && maxZ == other.maxZ;
     }
 
     /**

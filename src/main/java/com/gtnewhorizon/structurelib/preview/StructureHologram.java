@@ -31,15 +31,19 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
 /**
- * The hologram of a real controller: its structure's snapshot drawn over the world where blocks are missing, with
- * highlight boxes on placed blocks that fail their element.
+ * The hologram of a structure, which draws its snapshot over the world where blocks are missing and highlights placed
+ * blocks that fail their element.
  * <p>
- * The snapshot is built in the controller's facing, so its local coordinates are offsets from the controller and the
- * mesh only needs translating. A cell that is air or replaceable in the client world where the snapshot has a block is
- * a ghost and is meshed; a cell with a block that fails its element's {@code couldBeValid} gets a highlight box. The
- * first update walks the whole structure through the controller, recording each cell's element and the object the walk
- * passes to it; later updates judge only the cells that changed. The client reads an unloaded chunk as air, so its
- * cells start as ghosts and are judged again when the chunk arrives.
+ * A controller hologram sits on a real controller. A free hologram is projected with no controller placed. It shows
+ * only the missing blocks, since judging a cell needs the controller's walk.
+ * <p>
+ * The snapshot is built in the controller's facing, so its local coordinates are offsets from the controller. A cell
+ * that is air or replaceable in the client world where the snapshot has a block is a ghost and is meshed. A ghost whose
+ * element hints with a {@link com.gtnewhorizon.structurelib.block.BlockHint}, such as a hatch cell's numbered hint
+ * block, shows the hint block in place of the built block. A cell with a block that fails its element's
+ * {@code couldBeValid} gets a highlight box. The first update walks the whole structure through the controller, and
+ * later updates judge only the cells that changed. The client reads an unloaded chunk as air, so its cells start as
+ * ghosts and are judged again when the chunk arrives.
  * <p>
  * A hologram shows all its layers, a single layer, or a layer and those below it.
  */
@@ -57,6 +61,11 @@ final class StructureHologram {
 
     final int dimension, x, y, z;
     final ExtendedFacing facing;
+    /**
+     * The item that places the controller of a free hologram, or null for a controller hologram.
+     */
+    @Nullable
+    final ItemStack freeController;
     private final ItemStack trigger;
     private final StructureSnapshot snapshot;
     private final StructureMesh mesh;
@@ -65,6 +74,11 @@ final class StructureHologram {
     private final LongSet changedCells = new LongOpenHashSet();
     @Nullable
     private VisitRecorder walk;
+    /**
+     * The world positions of the judged cells, once the first update has found them.
+     */
+    @Nullable
+    private LongSet cells;
     @Nullable
     private IVertexArrayObject boxes;
     private LayerMode layerMode = LayerMode.ALL;
@@ -73,17 +87,22 @@ final class StructureHologram {
     @Nullable
     private String reason;
 
-    StructureHologram(int dimension, int x, int y, int z, ExtendedFacing facing, ItemStack trigger,
-            StructureSnapshot snapshot) {
+    StructureHologram(int dimension, int x, int y, int z, ExtendedFacing facing, @Nullable ItemStack freeController,
+            ItemStack trigger, StructureSnapshot snapshot) {
         this.dimension = dimension;
         this.x = x;
         this.y = y;
         this.z = z;
         this.facing = facing;
+        this.freeController = freeController == null ? null : freeController.copy();
         this.trigger = trigger.copy();
         this.snapshot = snapshot;
         this.mesh = StructurePreviews.createMesh(snapshot, this::isGhost, true);
         this.layer = snapshot.minY();
+    }
+
+    ItemStack trigger() {
+        return trigger;
     }
 
     private boolean isGhost(int lx, int ly, int lz) {
@@ -150,7 +169,7 @@ final class StructureHologram {
     @Nullable
     String reasonAt(int wx, int wy, int wz) {
         int ly = wy - y;
-        if (walk == null || ly < lowestShownLayer() || ly > highestShownLayer()) return null;
+        if (ly < lowestShownLayer() || ly > highestShownLayer()) return null;
         if (!errors.contains(CoordinatePacker.pack(wx - x, ly, wz - z))) return null;
         long pos = CoordinatePacker.pack(wx, wy, wz);
         if (reason == null || reasonCell != pos) {
@@ -161,7 +180,8 @@ final class StructureHologram {
     }
 
     private String describeCell(long pos, int lx, int ly, int lz) {
-        List<String> expected = describe(walk.visits().get(pos).element(), walk.contexts().get(pos));
+        StructureSnapshot.CellVisit visit = walk.visits().get(pos);
+        List<String> expected = describe(visit.element(), visit.context());
         if (expected == null || expected.isEmpty()) {
             boolean mustBeEmpty = snapshot.getBlock(lx, ly, lz) == Blocks.air;
             return StatCollector.translateToLocal(
@@ -202,29 +222,28 @@ final class StructureHologram {
     }
 
     /**
-     * Records that every walked cell in the box {@code x1 y1 z1} to {@code x2 y2 z2} may have changed.
+     * Records that every judged cell in the box {@code x1 y1 z1} to {@code x2 y2 z2} may have changed.
      */
     void markChanged(int x1, int y1, int z1, int x2, int y2, int z2) {
-        if (walk == null || !intersects(x1, y1, z1, x2, y2, z2)) return;
+        if (cells == null || !intersects(x1, y1, z1, x2, y2, z2)) return;
         x1 = Math.max(x1, x + snapshot.minX());
         y1 = Math.max(y1, y + snapshot.minY());
         z1 = Math.max(z1, z + snapshot.minZ());
         x2 = Math.min(x2, x + snapshot.maxX());
         y2 = Math.min(y2, y + snapshot.maxY());
         z2 = Math.min(z2, z + snapshot.maxZ());
-        Long2ObjectMap<StructureSnapshot.CellVisit> visits = walk.visits();
-        if ((long) (x2 - x1 + 1) * (y2 - y1 + 1) * (z2 - z1 + 1) < visits.size()) {
+        if ((long) (x2 - x1 + 1) * (y2 - y1 + 1) * (z2 - z1 + 1) < cells.size()) {
             for (int wx = x1; wx <= x2; wx++) {
                 for (int wy = y1; wy <= y2; wy++) {
                     for (int wz = z1; wz <= z2; wz++) {
                         long pos = CoordinatePacker.pack(wx, wy, wz);
-                        if (visits.containsKey(pos)) changedCells.add(pos);
+                        if (cells.contains(pos)) changedCells.add(pos);
                     }
                 }
             }
             return;
         }
-        for (long pos : visits.keySet()) {
+        for (long pos : cells) {
             int wx = CoordinatePacker.unpackX(pos), wy = CoordinatePacker.unpackY(pos),
                     wz = CoordinatePacker.unpackZ(pos);
             if (wx >= x1 && wx <= x2 && wy >= y1 && wy <= y2 && wz >= z1 && wz <= z2) changedCells.add(pos);
@@ -235,44 +254,67 @@ final class StructureHologram {
      * Whether {@link #update} has anything to do.
      */
     boolean needsUpdate() {
-        return walk == null || !changedCells.isEmpty();
+        return cells == null || !changedCells.isEmpty();
     }
 
     /**
-     * Judges the changed cells against {@code world}, or every cell after walking the structure through
-     * {@code constructable} on the first update. Re-meshes the sections whose ghosts changed, and returns whether the
-     * structure is complete: no ghost and no failing cell left.
+     * Judges the changed cells against {@code world}, or every cell on the first update, after walking the structure
+     * through {@code constructable} for a controller hologram. Re-meshes the sections whose ghosts changed, and returns
+     * whether a controller hologram's structure is complete: no ghost and no failing cell left. A free hologram is
+     * never complete.
      */
-    boolean update(World world, IConstructable constructable) {
-        LongSet cells = changedCells;
-        if (walk == null) {
-            walk = new VisitRecorder(world, true);
-            walk.record(() -> constructable.construct(trigger, true));
-            cells = walk.visits().keySet();
+    boolean update(World world, @Nullable IConstructable constructable) {
+        LongSet judged = changedCells;
+        if (cells == null) {
+            if (constructable == null) {
+                cells = snapshotCells();
+            } else {
+                walk = new VisitRecorder(world);
+                walk.record(() -> constructable.construct(trigger, true));
+                cells = walk.visits().keySet();
+            }
+            judged = cells;
         }
         LongSet changedGhosts = new LongOpenHashSet();
         boolean errorsChanged = false;
-        for (long pos : cells) errorsChanged |= judge(world, pos, changedGhosts);
+        for (long pos : judged) errorsChanged |= judge(world, pos, changedGhosts);
         changedCells.clear();
         if (!changedGhosts.isEmpty()) mesh.remesh(changedGhosts);
         if (errorsChanged) rebuildBoxes();
-        return ghosts.isEmpty() && errors.isEmpty();
+        return freeController == null && ghosts.isEmpty() && errors.isEmpty();
     }
 
     /**
-     * Updates the ghost and error state of the walked cell at world position {@code pos}, adding it to
+     * The world positions of the snapshot's blocks.
+     */
+    private LongSet snapshotCells() {
+        LongSet result = new LongOpenHashSet();
+        for (Long2ObjectMap.Entry<StructurePreviewWorld.Section> e : snapshot.sections().long2ObjectEntrySet()) {
+            long key = e.getLongKey();
+            int baseX = x + (CoordinatePacker.unpackX(key) << 4), baseY = y + (CoordinatePacker.unpackY(key) << 4),
+                    baseZ = z + (CoordinatePacker.unpackZ(key) << 4);
+            Block[] blocks = e.getValue().blocks;
+            for (int i = 0; i < blocks.length; i++) {
+                if (blocks[i] != null)
+                    result.add(CoordinatePacker.pack(baseX + (i & 15), baseY + (i >> 8), baseZ + (i >> 4 & 15)));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Updates the ghost and error state of the judged cell at world position {@code pos}, adding it to
      * {@code changedGhosts} if its ghost state changed. Returns whether its error state changed.
      */
     private boolean judge(World world, long pos, LongSet changedGhosts) {
-        StructureSnapshot.CellVisit visit = walk.visits().get(pos);
-        if (visit == null) return false;
+        StructureSnapshot.CellVisit visit = walk == null ? null : walk.visits().get(pos);
         int wx = CoordinatePacker.unpackX(pos), wy = CoordinatePacker.unpackY(pos), wz = CoordinatePacker.unpackZ(pos);
         int lx = wx - x, ly = wy - y, lz = wz - z;
         long local = CoordinatePacker.pack(lx, ly, lz);
         Block real = world.getBlock(wx, wy, wz);
         boolean empty = real.isAir(world, wx, wy, wz) || real.isReplaceable(world, wx, wy, wz);
         boolean ghost = empty && snapshot.getBlock(lx, ly, lz) != Blocks.air;
-        boolean error = !empty && !couldBeValid(visit.element(), walk.contexts().get(pos), world, wx, wy, wz);
+        boolean error = !empty && visit != null && !couldBeValid(visit.element(), visit.context(), world, wx, wy, wz);
         if (ghost ? ghosts.add(local) : ghosts.remove(local)) changedGhosts.add(local);
         return error ? errors.add(local) : errors.remove(local);
     }
