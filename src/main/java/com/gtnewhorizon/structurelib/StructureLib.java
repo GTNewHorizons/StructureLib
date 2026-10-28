@@ -21,6 +21,7 @@ import org.apache.logging.log4j.Logger;
 import com.gtnewhorizon.structurelib.block.BlockHint;
 import com.gtnewhorizon.structurelib.command.CommandConfigureChannels;
 import com.gtnewhorizon.structurelib.command.CommandRegistryDebug;
+import com.gtnewhorizon.structurelib.command.CommandStructureLib;
 import com.gtnewhorizon.structurelib.item.ItemBlockHint;
 import com.gtnewhorizon.structurelib.item.ItemConstructableTrigger;
 import com.gtnewhorizon.structurelib.item.ItemDebugConstructableTrigger;
@@ -152,6 +153,7 @@ public class StructureLib {
     public void serverStarting(FMLServerStartingEvent e) {
         e.registerServerCommand(new CommandConfigureChannels());
         e.registerServerCommand(new CommandRegistryDebug());
+        e.registerServerCommand(new CommandStructureLib());
     }
 
     @Mod.EventHandler

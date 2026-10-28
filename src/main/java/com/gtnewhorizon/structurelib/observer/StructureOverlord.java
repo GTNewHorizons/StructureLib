@@ -48,6 +48,10 @@ public final class StructureOverlord {
     private final List<ObservationRecord> touched = new ArrayList<>();
     private int observedCells;
     private int currentTick;
+    private int auditCycleTicks = 1200;
+    private LongArrayList auditSections = new LongArrayList();
+    private int auditSection, auditCellIndex, auditCycleStart;
+    private final ObserverStats stats = new ObserverStats();
     private long sequence;
 
     StructureOverlord(CellSource source, int tick) {
@@ -68,9 +72,24 @@ public final class StructureOverlord {
         return observedCells;
     }
 
+    public int recordCount() {
+        return records.size();
+    }
+
+    public ObserverStats stats() {
+        return stats;
+    }
+
     /**
-     * Makes {@code record} observe {@code cells} as well as the cells it already observes. Cells never seen before are
-     * captured now if their chunk is loaded.
+     * Sets the block audit to read every observed cell once per {@code cycleTicks}.
+     */
+    public void configureAudit(int cycleTicks) {
+        auditCycleTicks = Math.max(1, cycleTicks);
+    }
+
+    /**
+     * Adds {@code cells} to the cells {@code record} observes. Cells never seen before are captured now if their chunk
+     * is loaded. Cells above or below the world are ignored.
      */
     public void observe(ObservationRecord record, LongCollection cells) {
         if (record.id < 0) {
@@ -104,7 +123,7 @@ public final class StructureOverlord {
                 long cell = sectionCells.getLong(i);
                 int at = section.find(localOf(cell));
                 if (section.sequenceAt(at) == ObservedSection.NEVER && read(cell))
-                    section.store(at, scratch, ++sequence);
+                    section.store(at, scratch, ++sequence, currentTick);
             }
         }
     }
@@ -272,7 +291,7 @@ public final class StructureOverlord {
             for (int i = 0; i < section.size(); i++) {
                 long cell = cellOf(cx, cy, cz, section.localAt(i));
                 if (read(cell) && section.differs(i, scratch)) {
-                    section.store(i, scratch, ++sequence);
+                    section.store(i, scratch, ++sequence, currentTick);
                     changedAtUnload.add(cell);
                 }
             }
@@ -280,11 +299,20 @@ public final class StructureOverlord {
     }
 
     /**
-     * Captures the pending cells, updates the stored captures and tells each record which of its cells changed.
+     * Runs {@link #runPass(int, long)} with no limit on the block audit's time.
+     */
+    public void runPass(int tick) {
+        runPass(tick, Long.MAX_VALUE);
+    }
+
+    /**
+     * Captures the pending cells, runs the block audit within {@code auditBudgetNanos}, updates the stored captures,
+     * and tells each record which of its cells changed. Returns the nanoseconds spent on the block audit.
      *
      * @param tick the server tick, stored as the time of each capture
      */
-    public void runPass(int tick) {
+    public long runPass(int tick, long auditBudgetNanos) {
+        long start = System.nanoTime();
         currentTick = tick;
         drainOffThread();
         LongOpenHashSet passCells = pending, passForced = forced;
@@ -298,6 +326,9 @@ public final class StructureOverlord {
         }
         passCells.clear();
         passForced.clear();
+        long auditStart = System.nanoTime();
+        audit(auditBudgetNanos);
+        long auditNanos = System.nanoTime() - auditStart;
         for (LongIterator it = changedAtUnload.iterator(); it.hasNext();) markChanged(it.nextLong());
         changedAtUnload.clear();
         for (ObservationRecord record : touched) {
@@ -310,6 +341,71 @@ public final class StructureOverlord {
             record.changed.clear();
         }
         touched.clear();
+        stats.pass(System.nanoTime() - start);
+        return auditNanos;
+    }
+
+    /**
+     * Captures the next share of the observed cells, round-robin over sections, so every observed cell in a loaded
+     * chunk is read once per audit cycle even if a change to it reached no notification. The share is the observed
+     * cells divided by the cycle's ticks, cut short when the tick's time cap is spent, which stretches the cycle.
+     */
+    private void audit(long budgetNanos) {
+        if (observedCells == 0) return;
+        int quota = (observedCells + auditCycleTicks - 1) / auditCycleTicks;
+        long start = System.nanoTime();
+        stats.auditTicks++;
+        for (int done = 0; done < quota;) {
+            if (auditSection >= auditSections.size()) {
+                startAuditCycle();
+                if (auditSections.isEmpty()) return;
+            }
+            long key = auditSections.getLong(auditSection);
+            ObservedSection section = sections.get(key);
+            if (section == null || auditCellIndex >= section.size()) {
+                auditSection++;
+                auditCellIndex = 0;
+                continue;
+            }
+            int i = auditCellIndex++;
+            auditCell(
+                    section,
+                    i,
+                    cellOf(
+                            CoordinatePacker.unpackX(key),
+                            CoordinatePacker.unpackY(key),
+                            CoordinatePacker.unpackZ(key),
+                            section.localAt(i)));
+            done++;
+            stats.auditedCells++;
+            if ((done & 15) == 0 && System.nanoTime() - start > budgetNanos) {
+                stats.auditCappedTicks++;
+                return;
+            }
+        }
+    }
+
+    private void startAuditCycle() {
+        if (!auditSections.isEmpty()) {
+            stats.auditCycles++;
+            stats.lastCycleTicks = currentTick - auditCycleStart;
+        }
+        auditSections = new LongArrayList(sections.keySet());
+        auditSection = 0;
+        auditCellIndex = 0;
+        auditCycleStart = currentTick;
+    }
+
+    private void auditCell(ObservedSection section, int i, long cell) {
+        if (!read(cell)) return;
+        if (!section.differs(i, scratch)) {
+            section.seen(i, currentTick);
+            return;
+        }
+        stats.auditDifference(scratch.block(), currentTick - section.lastSeenAt(i));
+        section.store(i, scratch, ++sequence, currentTick);
+        stats.changedCells++;
+        markChanged(cell);
     }
 
     private void capture(long cell, boolean forced) {
@@ -318,8 +414,12 @@ public final class StructureOverlord {
         int i = section.find(localOf(cell));
         if (i < 0 || !read(cell)) return;
         boolean differs = section.differs(i, scratch);
-        if (differs) section.store(i, scratch, ++sequence);
-        if (differs || forced) markChanged(cell);
+        if (differs) section.store(i, scratch, ++sequence, currentTick);
+        else section.seen(i, currentTick);
+        if (differs || forced) {
+            stats.changedCells++;
+            markChanged(cell);
+        }
     }
 
     private void markChanged(long cell) {

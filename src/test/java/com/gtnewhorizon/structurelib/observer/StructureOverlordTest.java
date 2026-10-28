@@ -86,6 +86,18 @@ class StructureOverlordTest {
     }
 
     @Test
+    void auditFindsUnreportedChangesWithinOneCycle() {
+        long first = CoordinatePacker.pack(1, 64, 1), second = CoordinatePacker.pack(40, 64, 1);
+        Recorder recorder = observing(first, second);
+        overlord.configureAudit(2);
+        world.put(second, GLASS);
+        overlord.runPass(1);
+        overlord.runPass(2);
+        assertEquals(1, recorder.passes.size());
+        assertEquals(LongArrayList.wrap(new long[] { second }), recorder.passes.get(0));
+    }
+
+    @Test
     void offThreadNotificationsJoinTheNextPass() throws InterruptedException {
         long cell = CoordinatePacker.pack(3, 70, -3);
         Recorder recorder = observing(cell);

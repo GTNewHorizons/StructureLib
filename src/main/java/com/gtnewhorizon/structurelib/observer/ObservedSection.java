@@ -26,6 +26,7 @@ final class ObservedSection {
     private int[] signature = new int[0];
     private byte[] flags = new byte[0];
     private long[] sequence = new long[0];
+    private int[] lastSeen = new int[0];
 
     /**
      * The index of a cell in a section: {@code (x & 15) | (z & 15) << 4 | (y & 15) << 8}.
@@ -83,7 +84,22 @@ final class ObservedSection {
                 || flags[i] != state.flags();
     }
 
-    void store(int i, CellState state, long sequence) {
+    /**
+     * The server tick at which the cell at {@code i} was last captured.
+     */
+    int lastSeenAt(int i) {
+        return lastSeen[i];
+    }
+
+    /**
+     * Notes that the cell at {@code i} was captured at {@code tick} and found unchanged.
+     */
+    void seen(int i, int tick) {
+        lastSeen[i] = tick;
+    }
+
+    void store(int i, CellState state, long sequence, int tick) {
+        lastSeen[i] = tick;
         block[i] = state.block();
         meta[i] = state.meta();
         signature[i] = state.signature();
@@ -148,6 +164,7 @@ final class ObservedSection {
         Block[] newBlock = new Block[n];
         int[] newMeta = new int[n], newSignature = new int[n];
         long[] newSequence = new long[n];
+        int[] newLastSeen = new int[n];
         byte[] newFlags = new byte[n];
         for (int i = 0; i < n; i++) {
             int old = find(newLocal[i]);
@@ -162,6 +179,7 @@ final class ObservedSection {
                 newSignature[i] = signature[old];
                 newFlags[i] = flags[old];
                 newSequence[i] = sequence[old];
+                newLastSeen[i] = lastSeen[old];
             } else {
                 newBlock[i] = Blocks.air;
                 newFlags[i] = CellState.AIR;
@@ -175,6 +193,7 @@ final class ObservedSection {
         signature = newSignature;
         flags = newFlags;
         sequence = newSequence;
+        lastSeen = newLastSeen;
     }
 
     private static int[] with(int[] records, int record) {

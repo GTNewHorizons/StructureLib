@@ -226,6 +226,10 @@ structurelib.config.client.preview.roundLimit.tooltip=Maximum number of survival
 
 structurelib.config.common.observer=Structure Observer Configurations
 structurelib.config.common.observer.tooltip=Configurations for how changes to multiblock structures are noticed and checked.
+structurelib.config.common.observer.auditCap=Block Audit Cap (ms per tick)
+structurelib.config.common.observer.auditCap.tooltip=Milliseconds per tick the block audit may spend, across all dimensions. If it needs more than this to keep to its cycle, it stops at this limit and the cycle takes longer.
+structurelib.config.common.observer.auditCycleSeconds=Block Audit Cycle (seconds)
+structurelib.config.common.observer.auditCycleSeconds.tooltip=Seconds in which the block audit reads every observed block once, to find changes no notification reported.
 structurelib.config.common.observer.checkBudget=Check Budget (ms per tick)
 structurelib.config.common.observer.checkBudget.tooltip=Milliseconds per tick for structure checks. At least one check runs per tick.
 structurelib.config.common.observer.graceTicks=Grace Period (ticks)

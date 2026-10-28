@@ -41,6 +41,8 @@ public enum ConfigurationHandler {
     private int observerUnformedDelayTicks;
     private int observerUnformedCapTicks;
     private float observerCheckBudgetMillis;
+    private int observerAuditCycleSeconds;
+    private float observerAuditCapMillis;
     private Map<String, Pair<List<String>, List<String>>> registryOrders;
 
     ConfigurationHandler() {
@@ -139,6 +141,21 @@ public enum ConfigurationHandler {
                 0f,
                 50f,
                 "Milliseconds per tick for structure checks. At least one check runs per tick.");
+
+        observerAuditCycleSeconds = config.getInt(
+                "auditCycleSeconds",
+                "common.observer",
+                60,
+                1,
+                3600,
+                "Seconds in which the block audit reads every observed block once, to find changes no notification reported.");
+        observerAuditCapMillis = config.getFloat(
+                "auditCap",
+                "common.observer",
+                0.5f,
+                0f,
+                10f,
+                "Milliseconds per tick the block audit may spend, across all dimensions.");
 
         previewRoundLimit = config.getInt(
                 "roundLimit",
@@ -280,5 +297,13 @@ public enum ConfigurationHandler {
 
     public float getObserverCheckBudgetMillis() {
         return observerCheckBudgetMillis;
+    }
+
+    public int getObserverAuditCycleSeconds() {
+        return observerAuditCycleSeconds;
+    }
+
+    public float getObserverAuditCapMillis() {
+        return observerAuditCapMillis;
     }
 }

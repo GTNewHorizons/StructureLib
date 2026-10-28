@@ -1,7 +1,9 @@
 package com.gtnewhorizon.structurelib.observer;
 
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 
@@ -27,16 +29,18 @@ import cpw.mods.fml.common.gameevent.TickEvent;
  * Creates a {@link StructureOverlord} for each observed world and feeds it block changes, chunk loads, and chunk
  * unloads. Controllers start observation through {@link #attachLegacy}.
  * <p>
- * A world is observed when it is the server world {@link DimensionManager} holds for its dimension and every registered
- * world filter accepts it. Its overlord is created when the world loads, kept in a field of the world, and dropped when
- * it unloads. Block changes, chunk loads and unloads reach it from here, and each overlord runs its pass at the end of
- * every server tick, after the other end-of-tick handlers.
+ * A world is observed when it is the server world {@link DimensionManager} holds for its dimension and every filter
+ * added through {@link #addWorldFilter} accepts it. Each overlord runs its pass at the end of every server tick, after
+ * the other end-of-tick handlers. The block audits of all overlords share one time cap per tick, and the world whose
+ * audit goes first rotates each tick.
  */
 public final class StructureOverlords {
 
     private static final List<Predicate<World>> FILTERS = new CopyOnWriteArrayList<>();
-    private static final List<StructureOverlord> OVERLORDS = new ArrayList<>();
+    private static final Map<Integer, StructureOverlord> OVERLORDS = new TreeMap<>();
     private static StructureCoordinator coordinator;
+    private static int auditRotation;
+    private static StructureOverlord[] ordered = new StructureOverlord[0];
 
     private StructureOverlords() {}
 
@@ -67,6 +71,21 @@ public final class StructureOverlords {
             ILegacyStructureController controller) {
         StructureOverlord overlord = get(world);
         return overlord == null ? null : new LegacyStructureRecord(overlord, coordinator(), world, x, y, z, controller);
+    }
+
+    /**
+     * The overlord of each observed dimension.
+     */
+    public static Map<Integer, StructureOverlord> overlords() {
+        return Collections.unmodifiableMap(OVERLORDS);
+    }
+
+    /**
+     * The coordinator, or null if no record was attached since the observed worlds loaded.
+     */
+    @Nullable
+    public static StructureCoordinator coordinatorIfStarted() {
+        return coordinator;
     }
 
     private static StructureCoordinator coordinator() {
@@ -120,8 +139,11 @@ public final class StructureOverlords {
         StructureOverlord overlord = new StructureOverlord(
                 CellSource.of((WorldServer) e.world),
                 MinecraftServer.getServer().getTickCounter());
+        ConfigurationHandler config = ConfigurationHandler.INSTANCE;
+        overlord.configureAudit(config.getObserverAuditCycleSeconds() * 20);
         ((IOverlordHolder) e.world).structurelib$setOverlord(overlord);
-        OVERLORDS.add(overlord);
+        OVERLORDS.put(e.world.provider.dimensionId, overlord);
+        ordered = OVERLORDS.values().toArray(new StructureOverlord[0]);
     }
 
     @SubscribeEvent
@@ -129,7 +151,8 @@ public final class StructureOverlords {
         StructureOverlord overlord = get(e.world);
         if (overlord == null) return;
         ((IOverlordHolder) e.world).structurelib$setOverlord(null);
-        OVERLORDS.remove(overlord);
+        OVERLORDS.values().remove(overlord);
+        ordered = OVERLORDS.values().toArray(new StructureOverlord[0]);
         for (ObservationRecord record : overlord.records())
             if (record instanceof LegacyStructureRecord legacy) legacy.remove();
         if (OVERLORDS.isEmpty()) coordinator = null;
@@ -151,7 +174,12 @@ public final class StructureOverlords {
     public void onServerTick(TickEvent.ServerTickEvent e) {
         if (e.phase != TickEvent.Phase.END || OVERLORDS.isEmpty()) return;
         int tick = MinecraftServer.getServer().getTickCounter();
-        for (StructureOverlord overlord : OVERLORDS) overlord.runPass(tick);
+        long auditBudget = (long) (ConfigurationHandler.INSTANCE.getObserverAuditCapMillis() * 1_000_000);
+        StructureOverlord[] overlords = ordered;
+        auditRotation = (auditRotation + 1) % overlords.length;
+        int first = auditRotation;
+        for (int i = 0; i < overlords.length; i++)
+            auditBudget -= overlords[(first + i) % overlords.length].runPass(tick, Math.max(0, auditBudget));
         if (coordinator != null) coordinator.tick(tick);
     }
 }

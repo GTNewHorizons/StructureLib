@@ -24,6 +24,7 @@ public final class StructureCoordinator {
     private final long budgetNanos;
     private final ReferenceOpenHashSet<LegacyStructureRecord> scheduled = new ReferenceOpenHashSet<>();
     private final List<LegacyStructureRecord> due = new ArrayList<>();
+    private long checksRun, checkNanos, maxCheckNanos;
 
     /**
      * @param graceTicks         ticks from the first change to the check of a formed structure
@@ -50,6 +51,21 @@ public final class StructureCoordinator {
         return unformedCapTicks;
     }
 
+    /**
+     * The number of due checks handed to their controllers.
+     */
+    public long checksRun() {
+        return checksRun;
+    }
+
+    public double averageCheckMillis() {
+        return checksRun == 0 ? 0 : checkNanos / 1e6 / checksRun;
+    }
+
+    public double maxCheckMillis() {
+        return maxCheckNanos / 1e6;
+    }
+
     void schedule(LegacyStructureRecord record) {
         scheduled.add(record);
     }
@@ -72,6 +88,7 @@ public final class StructureCoordinator {
             if (record.isRemoved()) continue;
             scheduled.remove(record);
             record.clearRequest();
+            long checkStart = System.nanoTime();
             try {
                 record.controller().onStructureCheckDue(record);
             } catch (RuntimeException e) {
@@ -82,6 +99,10 @@ public final class StructureCoordinator {
                         record.z(),
                         e);
             }
+            long nanos = System.nanoTime() - checkStart;
+            checksRun++;
+            checkNanos += nanos;
+            maxCheckNanos = Math.max(maxCheckNanos, nanos);
         }
         due.clear();
     }
