@@ -1,5 +1,7 @@
 package com.gtnewhorizon.structurelib.structure;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 
@@ -24,21 +26,29 @@ public final class CellMatchers {
      */
     public static final ICellMatcher NOT_AIR = (state, probe) -> state.has(CellState.AIR) ? ICellMatcher.FAIL : 0;
 
+    /**
+     * Whether a block class overrides {@link Block#getDamageValue}. A method lookup resolves only that method, while
+     * {@code getDeclaredMethods} loads the types of every method and fails on a server for blocks whose methods name
+     * client-only classes, so the scan is kept for classes the lookup cannot reach, and a class whose scan fails counts
+     * as overriding.
+     */
     private static final ClassValue<Boolean> DAMAGE_VALUE_OVERRIDES = new ClassValue<Boolean>() {
 
         @Override
         protected Boolean computeValue(Class<?> type) {
-            for (Class<?> c = type; c != Block.class && c != null; c = c.getSuperclass()) {
-                for (Method method : c.getDeclaredMethods()) {
-                    if ((method.getName().equals("getDamageValue") || method.getName().equals("func_149643_k"))
-                            && Arrays.equals(method.getParameterTypes(), DAMAGE_VALUE_PARAMETERS))
-                        return true;
-                }
+            Class<?> declarer = damageValueDeclarer(type);
+            if (declarer != null) return declarer != Block.class;
+            try {
+                return scanForOverride(type);
+            } catch (LinkageError e) {
+                return true;
             }
-            return false;
         }
     };
+    private static final MethodHandles.Lookup LOOKUP = MethodHandles.publicLookup();
+    private static final String[] DAMAGE_VALUE_NAMES = { "getDamageValue", "func_149643_k" };
     private static final Class<?>[] DAMAGE_VALUE_PARAMETERS = { World.class, int.class, int.class, int.class };
+    private static final MethodType DAMAGE_VALUE_TYPE = MethodType.methodType(int.class, DAMAGE_VALUE_PARAMETERS);
 
     private CellMatchers() {}
 
@@ -55,6 +65,29 @@ public final class CellMatchers {
 
     private static boolean overridesDamageValue(Class<?> type) {
         return DAMAGE_VALUE_OVERRIDES.get(type);
+    }
+
+    @Nullable
+    private static Class<?> damageValueDeclarer(Class<?> type) {
+        for (String name : DAMAGE_VALUE_NAMES) {
+            try {
+                return LOOKUP.revealDirect(LOOKUP.findVirtual(type, name, DAMAGE_VALUE_TYPE)).getDeclaringClass();
+            } catch (NoSuchMethodException ignored) {} catch (IllegalAccessException | IllegalArgumentException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static boolean scanForOverride(Class<?> type) {
+        for (Class<?> c = type; c != Block.class && c != null; c = c.getSuperclass()) {
+            for (Method method : c.getDeclaredMethods()) {
+                if (Arrays.asList(DAMAGE_VALUE_NAMES).contains(method.getName())
+                        && Arrays.equals(method.getParameterTypes(), DAMAGE_VALUE_PARAMETERS))
+                    return true;
+            }
+        }
+        return false;
     }
 
     /**
