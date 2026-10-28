@@ -181,6 +181,7 @@ public final class StructureOverlords {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onServerTick(TickEvent.ServerTickEvent e) {
+        if (e.phase == TickEvent.Phase.START && BypassTracer.TRACING) BypassTracer.resetScopes();
         if (e.phase != TickEvent.Phase.END || OVERLORDS.isEmpty()) return;
         int tick = MinecraftServer.getServer().getTickCounter();
         long auditBudget = (long) (ConfigurationHandler.INSTANCE.getObserverAuditCapMillis() * 1_000_000);
