@@ -1,5 +1,6 @@
 package com.gtnewhorizon.structurelib.net;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
@@ -106,9 +107,9 @@ public abstract class AlignmentMessage implements IMessage {
 
         @Override
         public IMessage onMessage(AlignmentData pMessage, MessageContext pCtx) {
-            if (StructureLib.getCurrentPlayer().worldObj.provider.dimensionId == pMessage.mPosD) {
-                TileEntity te = StructureLib.getCurrentPlayer().worldObj
-                        .getTileEntity(pMessage.mPosX, pMessage.mPosY, pMessage.mPosZ);
+            EntityPlayer player = StructureLib.getCurrentPlayer();
+            if (player != null && player.worldObj.provider.dimensionId == pMessage.mPosD) {
+                TileEntity te = player.worldObj.getTileEntity(pMessage.mPosX, pMessage.mPosY, pMessage.mPosZ);
                 if (te instanceof IAlignmentProvider) {
                     IAlignment alignment = ((IAlignmentProvider) te).getAlignment();
                     if (alignment != null) {
