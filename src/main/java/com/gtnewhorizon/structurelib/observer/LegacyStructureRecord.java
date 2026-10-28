@@ -51,10 +51,11 @@ public final class LegacyStructureRecord extends ObservationRecord {
     private long passSequence = NONE;
     private int firstRequest = NONE, dueTick = NONE;
     private boolean removed;
+    private boolean checking, requestedWhileChecking;
 
     /**
-     * The elements that visited a cell several elements visited in the last check, and their keys there, or no keys if
-     * any of them is opaque.
+     * The elements that visited one cell in the last check, when more than one did, with their keys there. Keys are
+     * null if any element has no key.
      */
     @Desugar
     private record SharedCell(IStructureElement<?>[] elements, @Nullable int[] keys) {}
@@ -108,7 +109,13 @@ public final class LegacyStructureRecord extends ObservationRecord {
      */
     public boolean runCheck(BooleanSupplier check) {
         ObservationRecorder recorder = new ObservationRecorder(this);
-        boolean result = recorder.run(check::getAsBoolean);
+        checking = true;
+        boolean result;
+        try {
+            result = recorder.run(check::getAsBoolean);
+        } finally {
+            checking = false;
+        }
         if (removed) return result;
         LongArrayList dropped = new LongArrayList();
         for (LongIterator it = cells.iterator(); it.hasNext();) {
@@ -125,6 +132,10 @@ public final class LegacyStructureRecord extends ObservationRecord {
         passSequence = result ? overlord.sequence() : NONE;
         clearRequest();
         coordinator.cancel(this);
+        if (requestedWhileChecking) {
+            requestedWhileChecking = false;
+            requestCheck(overlord.currentTick());
+        }
         return result;
     }
 
@@ -168,7 +179,8 @@ public final class LegacyStructureRecord extends ObservationRecord {
     }
 
     /**
-     * Requests a check, for a change the observer cannot see, such as a changed item in the controller.
+     * Requests a check for a change the observer cannot see, such as a changed item in the controller. A request made
+     * during this record's own check takes effect after it.
      */
     public void requestCheck() {
         requestCheck(overlord.currentTick());
@@ -176,6 +188,10 @@ public final class LegacyStructureRecord extends ObservationRecord {
 
     void requestCheck(int now) {
         if (removed) return;
+        if (checking) {
+            requestedWhileChecking = true;
+            return;
+        }
         if (valid) {
             if (dueTick == NONE) dueTick = now + coordinator.graceTicks();
         } else {

@@ -117,6 +117,15 @@ class LegacyStructureRecordTest {
     }
 
     @Test
+    void aCheckThatRequestsAnotherKeepsTheRequest() {
+        record.runCheck(() -> {
+            record.requestCheck();
+            return true;
+        });
+        assertNotEquals(LegacyStructureRecord.NONE, record.dueTick());
+    }
+
+    @Test
     void formedGraceTimerRunsOnceAndDoesNotRestart() {
         check(true);
         record.requestCheck(100);
