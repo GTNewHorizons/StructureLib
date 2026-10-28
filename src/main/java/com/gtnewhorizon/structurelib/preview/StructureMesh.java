@@ -43,8 +43,6 @@ import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormat;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.ClientProxy;
 import com.gtnewhorizon.structurelib.StructureLib;
-import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
-import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizons.angelica.api.TextureServices;
 
 import cpw.mods.fml.common.Loader;
@@ -266,22 +264,15 @@ public final class StructureMesh {
         Long2IntOpenHashMap blockCounts = new Long2IntOpenHashMap();
         Long2LongOpenHashMap blockCells = new Long2LongOpenHashMap();
         LongArrayList tileCells = new LongArrayList();
-        for (Long2ObjectMap.Entry<StructurePreviewWorld.Section> e : snapshot.sections().long2ObjectEntrySet()) {
-            long key = e.getLongKey();
-            int baseX = CoordinatePacker.unpackX(key) << 4, baseY = CoordinatePacker.unpackY(key) << 4,
-                    baseZ = CoordinatePacker.unpackZ(key) << 4;
-            StructurePreviewWorld.Section section = e.getValue();
-            for (int i = 0; i < section.blocks.length; i++) {
-                if (section.blocks[i] == null) continue;
-                long cell = CoordinatePacker.pack(baseX + (i & 15), baseY + (i >> 8), baseZ + (i >> 4 & 15));
-                if (tileTags.containsKey(cell)) {
-                    tileCells.add(cell);
-                } else {
-                    long block = (long) Block.getIdFromBlock(section.blocks[i]) << 16 | (section.metas[i] & 0xFFFF);
-                    if (blockCounts.addTo(block, 1) == 0) blockCells.put(block, cell);
-                }
+        snapshot.forEachBlock((x, y, z, block, meta) -> {
+            long cell = CoordinatePacker.pack(x, y, z);
+            if (tileTags.containsKey(cell)) {
+                tileCells.add(cell);
+            } else {
+                long key = (long) Block.getIdFromBlock(block) << 16 | meta;
+                if (blockCounts.addTo(key, 1) == 0) blockCells.put(key, cell);
             }
-        }
+        });
         Map<IngredientKey, ItemStack> counted = new LinkedHashMap<>();
         for (Long2IntMap.Entry e : blockCounts.long2IntEntrySet())
             count(counted, blockCells.get(e.getLongKey()), e.getIntValue());
@@ -306,33 +297,6 @@ public final class StructureMesh {
                     total.stackSize = 0;
                     return total;
                 }).stackSize += count;
-    }
-
-    /**
-     * The items the element of the structure-local cell {@code x y z} accepts there when built with {@code trigger}, or
-     * an empty list if the cell has no element or it cannot tell.
-     */
-    @SuppressWarnings("unchecked")
-    public List<ItemStack> candidates(int x, int y, int z, ItemStack trigger) {
-        StructureSnapshot.CellVisit visit = snapshot.getVisit(x, y, z);
-        if (visit == null) return Collections.emptyList();
-        StructurePreviewWorld world = StructurePreviewWorld.get();
-        world.load(snapshot, tiles);
-        try {
-            IStructureElement.BlocksToPlace blocks = ((IStructureElement<Object>) visit.element()).getBlocksToPlace(
-                    visit.context(),
-                    world,
-                    ORIGIN_X + x,
-                    ORIGIN_Y + y,
-                    ORIGIN_Z + z,
-                    trigger,
-                    AutoPlaceEnvironment.fromLegacy(CreativeItemSource.INSTANCE, world.player(), chat -> {}));
-            return blocks == null ? Collections.emptyList()
-                    : CreativeItemSource.INSTANCE.allMatching(blocks.getPredicate());
-        } catch (RuntimeException e) {
-            StructureLib.LOGGER.debug("Listing the candidates of a structure preview cell failed", e);
-            return Collections.emptyList();
-        }
     }
 
     /**

@@ -164,6 +164,35 @@ public final class StructureSnapshot {
         bounds[5] = Math.max(bounds[5], z);
     }
 
+    /**
+     * Receives one non-air cell of a snapshot.
+     */
+    @FunctionalInterface
+    public interface BlockVisitor {
+
+        void visit(int x, int y, int z, Block block, int meta);
+    }
+
+    /**
+     * Calls {@code visitor} with every non-air cell, in no particular order.
+     */
+    public void forEachBlock(BlockVisitor visitor) {
+        for (Long2ObjectMap.Entry<StructurePreviewWorld.Section> e : sections.long2ObjectEntrySet()) {
+            long key = e.getLongKey();
+            int baseX = CoordinatePacker.unpackX(key) << 4, baseY = CoordinatePacker.unpackY(key) << 4,
+                    baseZ = CoordinatePacker.unpackZ(key) << 4;
+            StructurePreviewWorld.Section section = e.getValue();
+            for (int i = 0; i < section.blocks.length; i++) {
+                if (section.blocks[i] != null) visitor.visit(
+                        baseX + (i & 15),
+                        baseY + (i >> 8),
+                        baseZ + (i >> 4 & 15),
+                        section.blocks[i],
+                        section.metas[i] & 0xFFFF);
+            }
+        }
+    }
+
     public Block getBlock(int x, int y, int z) {
         return StructurePreviewWorld.Section.blockAt(sections, x, y, z);
     }

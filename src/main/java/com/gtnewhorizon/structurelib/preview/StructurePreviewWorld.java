@@ -63,6 +63,7 @@ public final class StructurePreviewWorld extends WorldClient {
     private Long2ObjectMap<TileEntity> loadedTiles;
     @Nullable
     private PreviewPlayer player;
+    static boolean querying;
 
     private StructurePreviewWorld(NetHandlerPlayClient netHandler) {
         super(
@@ -75,8 +76,11 @@ public final class StructurePreviewWorld extends WorldClient {
 
     /**
      * The preview world of the current connection, emptied for a build.
+     *
+     * @throws IllegalStateException while a {@link StructurePreviews#query} reads the world
      */
     static StructurePreviewWorld acquire() {
+        if (querying) throw new IllegalStateException("A structure preview cannot be built during a snapshot query");
         StructurePreviewWorld world = get();
         world.clear();
         return world;

@@ -611,7 +611,8 @@ final class PreviewScene {
         }
         hasSelected = true;
         selected = hovered;
-        List<ItemStack> accepted = mesh.candidates(
+        List<ItemStack> accepted = StructurePreviews.candidates(
+                snapshot,
                 CoordinatePacker.unpackX(selected),
                 CoordinatePacker.unpackY(selected),
                 CoordinatePacker.unpackZ(selected),

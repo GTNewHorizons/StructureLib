@@ -11,14 +11,19 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.World;
 import net.minecraftforge.client.event.TextureStitchEvent;
 import net.minecraftforge.common.MinecraftForge;
 
 import com.gtnewhorizon.structurelib.ConfigurationHandler;
 import com.gtnewhorizon.structurelib.StructureLib;
+import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
+import com.gtnewhorizon.structurelib.structure.IStructureElement;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -26,13 +31,17 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.FMLNetworkEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 /**
- * Structure previews: snapshots of a controller's built structure, for the NEI preview, holograms and other mods.
+ * Snapshots of a controller's built structure, for the NEI preview, holograms, and other mods.
  * <p>
  * {@link #getSnapshot} builds and caches snapshots, and {@link #createMesh} meshes them for drawing within a per-frame
- * time budget. Controllers that are not block items, or that need more than placing their block, register an
- * {@link IStructurePreviewSource} with {@link #registerSource}. Use from the client thread only.
+ * time budget. A mesh draws in the caller's current GL transform. {@link #query} reads a snapshot through a world, and
+ * {@link #getTiers} finds the tiers and channel values that change a structure. Controllers that are not block items,
+ * or that need more than placing their block, register an {@link IStructurePreviewSource} with {@link #registerSource}.
+ * Use from the client thread only.
  */
 @SideOnly(Side.CLIENT)
 public final class StructurePreviews {
@@ -139,6 +148,78 @@ public final class StructurePreviews {
                 Optional.ofNullable(snapshot),
                 ConfigurationHandler.INSTANCE.getPreviewCacheEntries(),
                 ConfigurationHandler.INSTANCE.getPreviewCacheMegabytes() * 1024L * 1024L);
+    }
+
+    /**
+     * Runs code against a snapshot loaded into the preview world.
+     */
+    @FunctionalInterface
+    public interface SnapshotQuery<T> {
+
+        /**
+         * Runs with the snapshot in {@code world}, its structure-local cell {@code x y z} at
+         * {@code originX + x, originY + y, originZ + z}. {@code player} stands in the preview world. The world ignores
+         * block changes.
+         */
+        T run(World world, EntityPlayer player, int originX, int originY, int originZ);
+    }
+
+    /**
+     * Runs {@code query} with {@code snapshot} loaded into the preview world, for code that reads a structure through a
+     * world, such as asking its elements what they accept. Tile entities are created from the snapshot as they are
+     * asked for and dropped afterwards. The query cannot build a preview or run another query, since either replaces
+     * the preview world's contents.
+     *
+     * @throws IllegalStateException off the client thread, while the client is not connected to a world, or if the
+     *                               query builds a preview or runs another query
+     */
+    public static <T> T query(StructureSnapshot snapshot, SnapshotQuery<T> query) {
+        StructurePreviewBuilder.checkCanBuild();
+        if (StructurePreviewWorld.querying) throw new IllegalStateException("Snapshot queries cannot be nested");
+        StructurePreviewWorld world = StructurePreviewWorld.get();
+        Long2ObjectMap<TileEntity> tiles = new Long2ObjectOpenHashMap<>();
+        world.load(snapshot, tiles);
+        StructurePreviewWorld.querying = true;
+        try {
+            return query.run(
+                    world,
+                    world.player(),
+                    StructurePreviewWorld.ORIGIN_X,
+                    StructurePreviewWorld.ORIGIN_Y,
+                    StructurePreviewWorld.ORIGIN_Z);
+        } finally {
+            StructurePreviewWorld.querying = false;
+            StructurePreviewWorld.unload(tiles);
+        }
+    }
+
+    /**
+     * The items accepted by the element of the structure-local cell {@code x y z} of {@code snapshot} when built with
+     * {@code trigger}, or an empty list if the cell has no element or the element cannot list them.
+     *
+     * @throws IllegalStateException off the client thread, or while the client is not connected to a world
+     */
+    @SuppressWarnings("unchecked")
+    public static List<ItemStack> candidates(StructureSnapshot snapshot, int x, int y, int z, ItemStack trigger) {
+        StructureSnapshot.CellVisit visit = snapshot.getVisit(x, y, z);
+        if (visit == null) return Collections.emptyList();
+        return query(snapshot, (world, player, originX, originY, originZ) -> {
+            try {
+                IStructureElement.BlocksToPlace blocks = ((IStructureElement<Object>) visit.element()).getBlocksToPlace(
+                        visit.context(),
+                        world,
+                        originX + x,
+                        originY + y,
+                        originZ + z,
+                        trigger,
+                        AutoPlaceEnvironment.fromLegacy(CreativeItemSource.INSTANCE, player, chat -> {}));
+                return blocks == null ? Collections.emptyList()
+                        : CreativeItemSource.INSTANCE.allMatching(blocks.getPredicate());
+            } catch (RuntimeException e) {
+                StructureLib.LOGGER.debug("Listing the candidates of a structure preview cell failed", e);
+                return Collections.emptyList();
+            }
+        });
     }
 
     /**
