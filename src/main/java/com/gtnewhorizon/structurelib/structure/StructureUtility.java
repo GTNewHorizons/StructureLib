@@ -163,6 +163,11 @@ public class StructureUtility {
         }
 
         @Override
+        public ICellMatcher matcher() {
+            return CellMatchers.AIR;
+        }
+
+        @Override
         public boolean couldBeValid(Object t, World world, int x, int y, int z, ItemStack trigger) {
             return check(t, world, x, y, z);
         }
@@ -196,6 +201,11 @@ public class StructureUtility {
         @Override
         public boolean check(Object t, World world, int x, int y, int z) {
             return !world.isAirBlock(x, y, z);
+        }
+
+        @Override
+        public ICellMatcher matcher() {
+            return CellMatchers.NOT_AIR;
         }
 
         @Override
@@ -1480,6 +1490,13 @@ public class StructureUtility {
         } else {
             return new IStructureElement<T>() {
 
+                private final ICellMatcher matcher = CellMatchers.ofBlock(block, meta);
+
+                @Override
+                public ICellMatcher matcher() {
+                    return matcher;
+                }
+
                 @Override
                 public PlaceResult survivalPlaceBlock(T t, World world, int x, int y, int z, ItemStack trigger,
                         AutoPlaceEnvironment env) {
@@ -1616,6 +1633,13 @@ public class StructureUtility {
             };
         } else {
             return new IStructureElement<T>() {
+
+                private final ICellMatcher matcher = CellMatchers.ofBlockAnyMeta(block);
+
+                @Override
+                public ICellMatcher matcher() {
+                    return matcher;
+                }
 
                 @Override
                 public boolean check(T t, World world, int x, int y, int z) {
@@ -2148,7 +2172,36 @@ public class StructureUtility {
                 throw new IllegalArgumentException();
             }
         }
-        return () -> elementChain;
+        return new IStructureElementChain<T>() {
+
+            private ICellMatcher matcher;
+            private boolean settled;
+
+            @Override
+            public IStructureElement<T>[] fallbacks() {
+                return elementChain;
+            }
+
+            /**
+             * The alternatives' matchers chained. Lazy alternatives, and chains holding them, have no matcher until
+             * resolved, so the result is recomputed until it is found or no alternative can still gain one.
+             */
+            @Override
+            public ICellMatcher matcher() {
+                if (!settled) {
+                    ICellMatcher[] alternatives = new ICellMatcher[elementChain.length];
+                    boolean canChange = false;
+                    for (int i = 0; i < elementChain.length; i++) {
+                        alternatives[i] = elementChain[i].matcher();
+                        canChange |= alternatives[i] == null && (elementChain[i] instanceof LazyStructureElement
+                                || elementChain[i] instanceof IStructureElementChain);
+                    }
+                    matcher = CellMatchers.chain(alternatives);
+                    settled = matcher != null || !canChange;
+                }
+                return matcher;
+            }
+        };
     }
 
     /**
@@ -3380,6 +3433,7 @@ public class StructureUtility {
 
         int[] abc = new int[] { basePositionA, basePositionB, basePositionC };
         int[] xyz = new int[3];
+        boolean instrument = StructureLibAPI.isInstrumentEnabled();
 
         for (IStructureElement<T> element : elements) {
             if (element.isNavigating()) {
@@ -3402,7 +3456,7 @@ public class StructureUtility {
                         Arrays.toString(abc));
 
                 if (world.blockExists(xyz[0], xyz[1], xyz[2])) {
-                    if (StructureLibAPI.isInstrumentEnabled()) {
+                    if (instrument) {
                         StructureElementVisitedEvent.fireEvent(
                                 world,
                                 xyz[0],

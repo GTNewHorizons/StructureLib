@@ -72,6 +72,15 @@ class LazyStructureElement<T> implements IStructureElementDeferred<T> {
         return get(t).survivalPlaceBlock(t, world, x, y, z, trigger, env);
     }
 
+    /**
+     * The resolved element's matcher, or null until the element is resolved.
+     */
+    @Nullable
+    @Override
+    public ICellMatcher matcher() {
+        return elem != null ? elem.matcher() : null;
+    }
+
     @Nullable
     @Override
     public List<String> getDescription(T context) {
