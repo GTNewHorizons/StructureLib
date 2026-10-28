@@ -32,6 +32,7 @@ import com.gtnewhorizon.structurelib.nei.NEIStructureLibConfig;
 import com.gtnewhorizon.structurelib.net.RegistryOrderSyncMessage;
 import com.gtnewhorizon.structurelib.net.SetChannelDataMessage;
 import com.gtnewhorizon.structurelib.preview.HologramToggle;
+import com.gtnewhorizon.structurelib.preview.PreviewDump;
 import com.gtnewhorizon.structurelib.preview.StructureHolograms;
 import com.gtnewhorizon.structurelib.preview.StructurePreviewWorld;
 import com.gtnewhorizon.structurelib.preview.StructurePreviews;
@@ -169,6 +170,7 @@ public class ClientProxy extends CommonProxy {
         StructurePreviews.init();
         StructureHolograms.init();
         TemporaryHints.init();
+        PreviewDump.init();
         if (Loader.isModLoaded("NotEnoughItems")) NEIStructureLibConfig.registerHandlerInfo();
     }
 
