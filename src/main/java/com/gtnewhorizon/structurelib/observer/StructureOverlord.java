@@ -44,9 +44,11 @@ public final class StructureOverlord {
     private final List<ObservationRecord> touched = new ArrayList<>();
     private int observedCells;
     private int currentTick;
+    private long sequence;
 
-    StructureOverlord(CellSource source) {
+    StructureOverlord(CellSource source, int tick) {
         this.source = source;
+        this.currentTick = tick;
         this.owner = Thread.currentThread();
     }
 
@@ -97,10 +99,85 @@ public final class StructureOverlord {
             for (int i = 0; i < sectionCells.size(); i++) {
                 long cell = sectionCells.getLong(i);
                 int at = section.find(localOf(cell));
-                if (section.lastCapturedAt(at) == ObservedSection.NEVER && read(cell))
-                    section.store(at, scratch, currentTick);
+                if (section.sequenceAt(at) == ObservedSection.NEVER && read(cell))
+                    section.store(at, scratch, ++sequence);
             }
         }
+    }
+
+    /**
+     * Stops {@code record} observing {@code cells}, keeping its other cells.
+     */
+    public void unobserve(ObservationRecord record, LongCollection cells) {
+        if (record.id < 0) return;
+        Long2ObjectOpenHashMap<LongArrayList> bySection = new Long2ObjectOpenHashMap<>();
+        for (LongIterator it = cells.iterator(); it.hasNext();) {
+            long cell = it.nextLong();
+            if (!record.cells.remove(cell)) continue;
+            bySection.computeIfAbsent(
+                    sectionKey(
+                            CoordinatePacker.unpackX(cell),
+                            CoordinatePacker.unpackY(cell),
+                            CoordinatePacker.unpackZ(cell)),
+                    k -> new LongArrayList()).add(cell);
+        }
+        for (Long2ObjectMap.Entry<LongArrayList> e : bySection.long2ObjectEntrySet()) {
+            ObservedSection section = sections.get(e.getLongKey());
+            if (section == null) continue;
+            LongArrayList sectionCells = e.getValue();
+            short[] local = new short[sectionCells.size()];
+            for (int i = 0; i < local.length; i++) local[i] = localOf(sectionCells.getLong(i));
+            Arrays.sort(local);
+            int before = section.size();
+            if (section.remove(record.id, local)) sections.remove(e.getLongKey());
+            observedCells -= before - section.size();
+        }
+    }
+
+    /**
+     * Writes the stored capture of the observed cell {@code cell} into {@code out}, or returns false if it is not
+     * observed or was never captured.
+     */
+    public boolean storedCapture(long cell, CellState out) {
+        ObservedSection section = sectionOf(cell);
+        if (section == null) return false;
+        int i = section.find(localOf(cell));
+        if (i < 0 || section.sequenceAt(i) == ObservedSection.NEVER) return false;
+        section.load(i, out);
+        return true;
+    }
+
+    /**
+     * The sequence number of the stored capture of {@code cell}, or a negative number if it is not observed or was
+     * never captured. Every stored capture gets the next number, so a capture with a number no higher than
+     * {@link #sequence()} at some moment has not changed since.
+     */
+    public long sequenceOf(long cell) {
+        ObservedSection section = sectionOf(cell);
+        if (section == null) return ObservedSection.NEVER;
+        int i = section.find(localOf(cell));
+        return i < 0 ? ObservedSection.NEVER : section.sequenceAt(i);
+    }
+
+    /**
+     * The sequence number of the latest stored capture.
+     */
+    public long sequence() {
+        return sequence;
+    }
+
+    /**
+     * The tick of the last pass, or of the pass now running.
+     */
+    public int currentTick() {
+        return currentTick;
+    }
+
+    /**
+     * The records observing cells of this world.
+     */
+    List<ObservationRecord> records() {
+        return new ArrayList<>(records.values());
     }
 
     /**
@@ -122,7 +199,7 @@ public final class StructureOverlord {
             ObservedSection section = sections.get(key);
             if (section == null) continue;
             int before = section.size();
-            if (section.remove(record.id)) sections.remove(key);
+            if (section.remove(record.id, null)) sections.remove(key);
             observedCells -= before - section.size();
         }
         records.remove(record.id);
@@ -190,7 +267,7 @@ public final class StructureOverlord {
             for (int i = 0; i < section.size(); i++) {
                 long cell = cellOf(cx, cy, cz, section.localAt(i));
                 if (read(cell) && section.differs(i, scratch)) {
-                    section.store(i, scratch, section.lastCapturedAt(i));
+                    section.store(i, scratch, ++sequence);
                     changedAtUnload.add(cell);
                 }
             }
@@ -212,7 +289,7 @@ public final class StructureOverlord {
         dirtyForced = passForced;
         for (LongIterator it = passCells.iterator(); it.hasNext();) {
             long cell = it.nextLong();
-            capture(cell, passForced.contains(cell), tick);
+            capture(cell, passForced.contains(cell));
         }
         passCells.clear();
         passForced.clear();
@@ -230,13 +307,13 @@ public final class StructureOverlord {
         touched.clear();
     }
 
-    private void capture(long cell, boolean forced, int tick) {
+    private void capture(long cell, boolean forced) {
         ObservedSection section = sectionOf(cell);
         if (section == null) return;
         int i = section.find(localOf(cell));
         if (i < 0 || !read(cell)) return;
         boolean differs = section.differs(i, scratch);
-        if (differs) section.store(i, scratch, tick);
+        if (differs) section.store(i, scratch, ++sequence);
         if (differs || forced) markChanged(cell);
     }
 

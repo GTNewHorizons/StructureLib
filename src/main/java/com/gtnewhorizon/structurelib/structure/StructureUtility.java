@@ -56,6 +56,7 @@ import com.gtnewhorizon.structurelib.StructureLib;
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.gtnewhorizon.structurelib.observer.ObservationRecorder;
 import com.gtnewhorizon.structurelib.structure.IStructureElement.PlaceResult;
 import com.gtnewhorizon.structurelib.structure.adders.IBlockAdder;
 import com.gtnewhorizon.structurelib.structure.adders.ITileAdder;
@@ -3434,6 +3435,7 @@ public class StructureUtility {
         int[] abc = new int[] { basePositionA, basePositionB, basePositionC };
         int[] xyz = new int[3];
         boolean instrument = StructureLibAPI.isInstrumentEnabled();
+        ObservationRecorder recorder = ObservationRecorder.current();
 
         for (IStructureElement<T> element : elements) {
             if (element.isNavigating()) {
@@ -3468,6 +3470,7 @@ public class StructureUtility {
                                 element,
                                 context);
                     }
+                    if (recorder != null) recorder.visit(world, element, xyz[0], xyz[1], xyz[2]);
                     if (!predicate.visit(element, world, xyz[0], xyz[1], xyz[2], abc[0], abc[1], abc[2])) {
                         if (StructureLibAPI.isDebugEnabled()) {
                             StructureLib.LOGGER.info(
@@ -3492,7 +3495,11 @@ public class StructureUtility {
                                 Arrays.toString(xyz),
                                 Arrays.toString(abc));
                     }
-                    if (!predicate.blockNotLoaded(element, world, xyz[0], xyz[1], xyz[2], abc[0], abc[1], abc[2]))
+                    Boolean unloaded = recorder == null ? null
+                            : recorder.visitUnloaded(world, element, xyz[0], xyz[1], xyz[2]);
+                    if (unloaded == null
+                            ? !predicate.blockNotLoaded(element, world, xyz[0], xyz[1], xyz[2], abc[0], abc[1], abc[2])
+                            : !unloaded)
                         return false;
                 }
                 abc[0] += 1;

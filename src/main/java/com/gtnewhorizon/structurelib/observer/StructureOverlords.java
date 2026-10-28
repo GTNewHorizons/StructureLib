@@ -15,6 +15,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.ChunkEvent;
 import net.minecraftforge.event.world.WorldEvent;
 
+import com.gtnewhorizon.structurelib.ConfigurationHandler;
 import com.gtnewhorizon.structurelib.event.BlockChangeNotifier;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -35,6 +36,7 @@ public final class StructureOverlords {
 
     private static final List<Predicate<World>> FILTERS = new CopyOnWriteArrayList<>();
     private static final List<StructureOverlord> OVERLORDS = new ArrayList<>();
+    private static StructureCoordinator coordinator;
 
     private StructureOverlords() {}
 
@@ -53,6 +55,30 @@ public final class StructureOverlords {
      */
     public static void addWorldFilter(Predicate<World> accepts) {
         FILTERS.add(accepts);
+    }
+
+    /**
+     * Starts observing the structure of the controller at {@code x y z} of {@code world}, whose own full check
+     * validates it, or returns null if the world is not observed. The controller runs its checks through
+     * {@link LegacyStructureRecord#runCheck} and ends observation with {@link LegacyStructureRecord#remove}.
+     */
+    @Nullable
+    public static LegacyStructureRecord attachLegacy(World world, int x, int y, int z,
+            ILegacyStructureController controller) {
+        StructureOverlord overlord = get(world);
+        return overlord == null ? null : new LegacyStructureRecord(overlord, coordinator(), world, x, y, z, controller);
+    }
+
+    private static StructureCoordinator coordinator() {
+        if (coordinator == null) {
+            ConfigurationHandler config = ConfigurationHandler.INSTANCE;
+            coordinator = new StructureCoordinator(
+                    config.getObserverGraceTicks(),
+                    config.getObserverUnformedDelayTicks(),
+                    config.getObserverUnformedCapTicks(),
+                    (long) (config.getObserverCheckBudgetMillis() * 1_000_000));
+        }
+        return coordinator;
     }
 
     /**
@@ -91,7 +117,9 @@ public final class StructureOverlords {
     @SubscribeEvent
     public void onWorldLoad(WorldEvent.Load e) {
         if (!isObserved(e.world)) return;
-        StructureOverlord overlord = new StructureOverlord(CellSource.of((WorldServer) e.world));
+        StructureOverlord overlord = new StructureOverlord(
+                CellSource.of((WorldServer) e.world),
+                MinecraftServer.getServer().getTickCounter());
         ((IOverlordHolder) e.world).structurelib$setOverlord(overlord);
         OVERLORDS.add(overlord);
     }
@@ -102,6 +130,9 @@ public final class StructureOverlords {
         if (overlord == null) return;
         ((IOverlordHolder) e.world).structurelib$setOverlord(null);
         OVERLORDS.remove(overlord);
+        for (ObservationRecord record : overlord.records())
+            if (record instanceof LegacyStructureRecord legacy) legacy.remove();
+        if (OVERLORDS.isEmpty()) coordinator = null;
     }
 
     @SubscribeEvent
@@ -121,5 +152,6 @@ public final class StructureOverlords {
         if (e.phase != TickEvent.Phase.END || OVERLORDS.isEmpty()) return;
         int tick = MinecraftServer.getServer().getTickCounter();
         for (StructureOverlord overlord : OVERLORDS) overlord.runPass(tick);
+        if (coordinator != null) coordinator.tick(tick);
     }
 }

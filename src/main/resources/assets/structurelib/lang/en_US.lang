@@ -224,6 +224,16 @@ structurelib.config.client.preview.meshBudget.tooltip=Milliseconds per frame spe
 structurelib.config.client.preview.roundLimit=Survival Build Round Limit
 structurelib.config.client.preview.roundLimit.tooltip=Maximum number of survival-projector passes used to build one structure preview.
 
+structurelib.config.common.observer=Structure Observer Configurations
+structurelib.config.common.observer.tooltip=Configurations for how changes to multiblock structures are noticed and checked.
+structurelib.config.common.observer.checkBudget=Check Budget (ms per tick)
+structurelib.config.common.observer.checkBudget.tooltip=Milliseconds per tick for structure checks. At least one check runs per tick.
+structurelib.config.common.observer.graceTicks=Grace Period (ticks)
+structurelib.config.common.observer.graceTicks.tooltip=Ticks from the first change to a formed structure until it is checked again. It keeps running meanwhile.
+structurelib.config.common.observer.unformedCapTicks=Unformed Delay Cap (ticks)
+structurelib.config.common.observer.unformedCapTicks.tooltip=The most ticks from the first change to an unformed structure until it is checked.
+structurelib.config.common.observer.unformedDelayTicks=Unformed Delay (ticks)
+structurelib.config.common.observer.unformedDelayTicks.tooltip=Ticks from the latest change to an unformed structure until it is checked.
 structurelib.config.registries=Sorted Registries
 structurelib.config.registries.tooltip=Sorted Registry is how StructureLib internally keep track of certain features. Each individual elements may be reordered, disabled and enabled at user's command. Changes will be synced to server if needed.\nThis gui can also be accessed in game by shift right clicking air with Multiblock Structure Hologram Projector.
 structurelib.config.registries.stackextractors=Stack Extractors

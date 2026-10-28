@@ -27,7 +27,7 @@ class StructureOverlordTest {
     private final StructureOverlord overlord = new StructureOverlord((x, y, z, out) -> {
         out.set(world.getOrDefault(CoordinatePacker.pack(x, y, z), STONE), 0, 0, (byte) 0);
         return true;
-    });
+    }, 0);
 
     private static final class Recorder extends ObservationRecord {
 

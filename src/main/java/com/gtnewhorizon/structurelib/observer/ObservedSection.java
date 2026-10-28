@@ -16,7 +16,7 @@ import it.unimi.dsi.fastutil.ints.IntArrays;
 final class ObservedSection {
 
     private static final short[] NO_CELLS = {};
-    static final int NEVER = -1;
+    static final long NEVER = -1;
 
     private short[] local = NO_CELLS;
     private int[][] observers = new int[0][];
@@ -24,7 +24,7 @@ final class ObservedSection {
     private int[] meta = new int[0];
     private int[] signature = new int[0];
     private byte[] flags = new byte[0];
-    private int[] lastCaptured = new int[0];
+    private long[] sequence = new long[0];
 
     /**
      * The index of a cell in a section: {@code (x & 15) | (z & 15) << 4 | (y & 15) << 8}.
@@ -64,26 +64,30 @@ final class ObservedSection {
         return observers[i];
     }
 
-    int lastCapturedAt(int i) {
-        return lastCaptured[i];
+    /**
+     * The overlord's store sequence number of the stored capture of the cell at {@code i}, or {@link #NEVER} if it was
+     * never captured.
+     */
+    long sequenceAt(int i) {
+        return sequence[i];
     }
 
     /**
      * Whether {@code state} differs from the stored capture of the cell at {@code i}, or the cell was never captured.
      */
     boolean differs(int i, CellState state) {
-        return lastCaptured[i] == NEVER || block[i] != state.block()
+        return sequence[i] == NEVER || block[i] != state.block()
                 || meta[i] != state.meta()
                 || signature[i] != state.signature()
                 || flags[i] != state.flags();
     }
 
-    void store(int i, CellState state, int tick) {
+    void store(int i, CellState state, long sequence) {
         block[i] = state.block();
         meta[i] = state.meta();
         signature[i] = state.signature();
         flags[i] = state.flags();
-        lastCaptured[i] = tick;
+        this.sequence[i] = sequence;
     }
 
     /**
@@ -112,43 +116,50 @@ final class ObservedSection {
     }
 
     /**
-     * Stops {@code record} observing any cell of this section, and returns whether no cell is observed any more.
+     * Stops {@code record} observing the cells {@code cells} of this section, which must be sorted, or every cell if it
+     * is null. Returns whether no cell is observed any more.
      */
-    boolean remove(int record) {
+    boolean remove(int record, short[] cells) {
         int kept = 0;
-        for (int i = 0; i < local.length; i++) if (!onlyObserver(i, record)) kept++;
+        for (int i = 0; i < local.length; i++) if (!dropped(i, record, cells)) kept++;
         short[] remaining = new short[kept];
-        for (int i = 0, k = 0; i < local.length; i++) if (!onlyObserver(i, record)) remaining[k++] = local[i];
-        rebuild(remaining, record, NO_CELLS, false);
+        for (int i = 0, k = 0; i < local.length; i++) if (!dropped(i, record, cells)) remaining[k++] = local[i];
+        rebuild(remaining, record, cells, false);
         return local.length == 0;
+    }
+
+    private boolean dropped(int i, int record, short[] cells) {
+        return onlyObserver(i, record) && (cells == null || Arrays.binarySearch(cells, local[i]) >= 0);
     }
 
     private boolean onlyObserver(int i, int record) {
         return observers[i].length == 1 && observers[i][0] == record;
     }
 
-    private void rebuild(short[] newLocal, int record, short[] added, boolean adding) {
+    private void rebuild(short[] newLocal, int record, short[] cells, boolean adding) {
         int n = newLocal.length;
         int[][] newObservers = new int[n][];
         Block[] newBlock = new Block[n];
-        int[] newMeta = new int[n], newSignature = new int[n], newLastCaptured = new int[n];
+        int[] newMeta = new int[n], newSignature = new int[n];
+        long[] newSequence = new long[n];
         byte[] newFlags = new byte[n];
         for (int i = 0; i < n; i++) {
             int old = find(newLocal[i]);
             int[] observing = old >= 0 ? observers[old] : new int[0];
-            if (adding && Arrays.binarySearch(added, newLocal[i]) >= 0) observing = with(observing, record);
-            else if (!adding) observing = without(observing, record);
+            boolean listed = cells == null || Arrays.binarySearch(cells, newLocal[i]) >= 0;
+            if (adding && listed) observing = with(observing, record);
+            else if (!adding && listed) observing = without(observing, record);
             newObservers[i] = observing;
             if (old >= 0) {
                 newBlock[i] = block[old];
                 newMeta[i] = meta[old];
                 newSignature[i] = signature[old];
                 newFlags[i] = flags[old];
-                newLastCaptured[i] = lastCaptured[old];
+                newSequence[i] = sequence[old];
             } else {
                 newBlock[i] = Blocks.air;
                 newFlags[i] = CellState.AIR;
-                newLastCaptured[i] = NEVER;
+                newSequence[i] = NEVER;
             }
         }
         local = newLocal;
@@ -157,7 +168,7 @@ final class ObservedSection {
         meta = newMeta;
         signature = newSignature;
         flags = newFlags;
-        lastCaptured = newLastCaptured;
+        sequence = newSequence;
     }
 
     private static int[] with(int[] records, int record) {
