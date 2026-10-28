@@ -48,7 +48,10 @@ public class StructureLibCore implements IFMLLoadingPlugin, IEarlyMixinLoader {
     @Override
     public List<String> getMixins(Set<String> loadedCoreMods) {
         List<String> mixins = new ArrayList<>(
-                Arrays.asList("blockChangeNotifier.MixinForgeHooks", "blockChangeNotifier.MixinWorld"));
+                Arrays.asList(
+                        "blockChangeNotifier.MixinForgeHooks",
+                        "blockChangeNotifier.MixinWorld",
+                        "observer.MixinWorld_Observer"));
         if (FMLLaunchHandler.side() == Side.CLIENT) {
             mixins.add("MixinGuiContainer_PickChannel");
         }

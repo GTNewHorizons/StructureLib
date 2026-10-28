@@ -12,7 +12,7 @@ import net.minecraft.world.chunk.Chunk;
  */
 public final class CellCapture {
 
-    private static final int WORLD_HEIGHT = 256;
+    static final int WORLD_HEIGHT = 256;
 
     private CellCapture() {}
 

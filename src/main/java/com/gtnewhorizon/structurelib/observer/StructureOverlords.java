@@ -1,0 +1,125 @@
+package com.gtnewhorizon.structurelib.observer;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
+
+import javax.annotation.Nullable;
+
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.world.ChunkEvent;
+import net.minecraftforge.event.world.WorldEvent;
+
+import com.gtnewhorizon.structurelib.event.BlockChangeNotifier;
+
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.EventPriority;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
+
+/**
+ * Creates a {@link StructureOverlord} for each observed world and feeds it block changes, chunk loads, and chunk
+ * unloads. Controllers start observation through {@link #attachLegacy}.
+ * <p>
+ * A world is observed when it is the server world {@link DimensionManager} holds for its dimension and every registered
+ * world filter accepts it. Its overlord is created when the world loads, kept in a field of the world, and dropped when
+ * it unloads. Block changes, chunk loads and unloads reach it from here, and each overlord runs its pass at the end of
+ * every server tick, after the other end-of-tick handlers.
+ */
+public final class StructureOverlords {
+
+    private static final List<Predicate<World>> FILTERS = new CopyOnWriteArrayList<>();
+    private static final List<StructureOverlord> OVERLORDS = new ArrayList<>();
+
+    private StructureOverlords() {}
+
+    public static void init() {
+        StructureOverlords handler = new StructureOverlords();
+        MinecraftForge.EVENT_BUS.register(handler);
+        FMLCommonHandler.instance().bus().register(handler);
+        BlockChangeNotifier.addListener((world, chunk, x, y, z, oldBlock, newBlock, oldMeta, newMeta) -> {
+            StructureOverlord overlord = ((IOverlordHolder) world).structurelib$getOverlord();
+            if (overlord != null) overlord.onCellChanged(x, y, z);
+        });
+    }
+
+    /**
+     * Excludes from observation every world {@code accepts} rejects, such as fake worlds a mod builds structures in.
+     */
+    public static void addWorldFilter(Predicate<World> accepts) {
+        FILTERS.add(accepts);
+    }
+
+    /**
+     * The overlord of {@code world}, or null if it is not observed.
+     */
+    @Nullable
+    public static StructureOverlord get(World world) {
+        return ((IOverlordHolder) world).structurelib$getOverlord();
+    }
+
+    /**
+     * Reports that state of the tile entity at {@code x y z} that structures read has changed, such as a facing, a
+     * colour, or a configured value, when no block change shows it. Safe from any thread.
+     */
+    public static void notifyChanged(World world, int x, int y, int z) {
+        StructureOverlord overlord = get(world);
+        if (overlord != null) overlord.notifyChanged(x, y, z);
+    }
+
+    /**
+     * Reports that the section {@code cx cy cz} was written without going through {@link World#setBlock}. Safe from any
+     * thread.
+     */
+    public static void notifySectionChanged(World world, int cx, int cy, int cz) {
+        StructureOverlord overlord = get(world);
+        if (overlord != null) overlord.notifySectionChanged(cx, cy, cz);
+    }
+
+    private static boolean isObserved(World world) {
+        if (world.isRemote || !(world instanceof WorldServer)) return false;
+        if (DimensionManager.getWorld(world.provider.dimensionId) != world) return false;
+        for (Predicate<World> filter : FILTERS) if (!filter.test(world)) return false;
+        return true;
+    }
+
+    @SubscribeEvent
+    public void onWorldLoad(WorldEvent.Load e) {
+        if (!isObserved(e.world)) return;
+        StructureOverlord overlord = new StructureOverlord(CellSource.of((WorldServer) e.world));
+        ((IOverlordHolder) e.world).structurelib$setOverlord(overlord);
+        OVERLORDS.add(overlord);
+    }
+
+    @SubscribeEvent
+    public void onWorldUnload(WorldEvent.Unload e) {
+        StructureOverlord overlord = get(e.world);
+        if (overlord == null) return;
+        ((IOverlordHolder) e.world).structurelib$setOverlord(null);
+        OVERLORDS.remove(overlord);
+    }
+
+    @SubscribeEvent
+    public void onChunkLoad(ChunkEvent.Load e) {
+        StructureOverlord overlord = get(e.world);
+        if (overlord != null) overlord.onChunkLoaded(e.getChunk().xPosition, e.getChunk().zPosition);
+    }
+
+    @SubscribeEvent
+    public void onChunkUnload(ChunkEvent.Unload e) {
+        StructureOverlord overlord = get(e.world);
+        if (overlord != null) overlord.onChunkUnloading(e.getChunk().xPosition, e.getChunk().zPosition);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onServerTick(TickEvent.ServerTickEvent e) {
+        if (e.phase != TickEvent.Phase.END || OVERLORDS.isEmpty()) return;
+        int tick = MinecraftServer.getServer().getTickCounter();
+        for (StructureOverlord overlord : OVERLORDS) overlord.runPass(tick);
+    }
+}

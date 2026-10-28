@@ -1,0 +1,314 @@
+package com.gtnewhorizon.structurelib.observer;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+import com.gtnewhorizon.structurelib.StructureLib;
+
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongCollection;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+
+/**
+ * Observes the cells structures in one world depend on, and tells the records observing them when they change.
+ * <p>
+ * Cells are indexed by section ({@link #sectionKey}), each keeping its last capture. A change notification only marks
+ * an observed cell pending. At the end of the server tick, {@link #runPass} captures each pending cell once and tells
+ * each record which of its cells changed. Notifications from other threads, and those made during a pass, including
+ * from the records' callbacks, join the next pass.
+ * <p>
+ * Created per observed world by {@link StructureOverlords}. Apart from the notification methods, use only from the
+ * thread that created it, the server thread.
+ */
+public final class StructureOverlord {
+
+    private final CellSource source;
+    private final Thread owner;
+    private final Long2ObjectOpenHashMap<ObservedSection> sections = new Long2ObjectOpenHashMap<>();
+    private final Int2ObjectOpenHashMap<ObservationRecord> records = new Int2ObjectOpenHashMap<>();
+    private int nextRecordId;
+    private LongOpenHashSet pending = new LongOpenHashSet(), dirty = new LongOpenHashSet();
+    private LongOpenHashSet forced = new LongOpenHashSet(), dirtyForced = new LongOpenHashSet();
+    private final LongOpenHashSet changedAtUnload = new LongOpenHashSet();
+    private final ConcurrentLinkedQueue<Long> offThreadCells = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<Long> offThreadForced = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<Long> offThreadSections = new ConcurrentLinkedQueue<>();
+    private final CellState scratch = new CellState();
+    private final List<ObservationRecord> touched = new ArrayList<>();
+    private int observedCells;
+    private int currentTick;
+
+    StructureOverlord(CellSource source) {
+        this.source = source;
+        this.owner = Thread.currentThread();
+    }
+
+    /**
+     * The key of the section holding the cell {@code x y z}, rounding toward negative infinity as Minecraft's section
+     * indexing does.
+     */
+    public static long sectionKey(int x, int y, int z) {
+        return CoordinatePacker.pack(x >> 4, y >> 4, z >> 4);
+    }
+
+    public int observedCells() {
+        return observedCells;
+    }
+
+    /**
+     * Makes {@code record} observe {@code cells} as well as the cells it already observes. Cells never seen before are
+     * captured now if their chunk is loaded.
+     */
+    public void observe(ObservationRecord record, LongCollection cells) {
+        if (record.id < 0) {
+            record.id = nextRecordId++;
+            records.put(record.id, record);
+        }
+        Long2ObjectOpenHashMap<LongArrayList> bySection = new Long2ObjectOpenHashMap<>();
+        for (LongIterator it = cells.iterator(); it.hasNext();) {
+            long cell = it.nextLong();
+            int y = CoordinatePacker.unpackY(cell);
+            if (y < 0 || y >= CellCapture.WORLD_HEIGHT || !record.cells.add(cell)) continue;
+            int x = CoordinatePacker.unpackX(cell), z = CoordinatePacker.unpackZ(cell);
+            bySection.computeIfAbsent(sectionKey(x, y, z), k -> new LongArrayList()).add(cell);
+        }
+        for (Long2ObjectMap.Entry<LongArrayList> e : bySection.long2ObjectEntrySet()) {
+            ObservedSection section = sections.computeIfAbsent(e.getLongKey(), k -> new ObservedSection());
+            int before = section.size();
+            LongArrayList sectionCells = e.getValue();
+            short[] local = new short[sectionCells.size()];
+            for (int i = 0; i < local.length; i++) {
+                long cell = sectionCells.getLong(i);
+                local[i] = ObservedSection.localIndex(
+                        CoordinatePacker.unpackX(cell),
+                        CoordinatePacker.unpackY(cell),
+                        CoordinatePacker.unpackZ(cell));
+            }
+            Arrays.sort(local);
+            section.add(record.id, local);
+            observedCells += section.size() - before;
+            for (int i = 0; i < sectionCells.size(); i++) {
+                long cell = sectionCells.getLong(i);
+                int at = section.find(localOf(cell));
+                if (section.lastCapturedAt(at) == ObservedSection.NEVER && read(cell))
+                    section.store(at, scratch, currentTick);
+            }
+        }
+    }
+
+    /**
+     * Stops {@code record} observing any cell.
+     */
+    public void stopObserving(ObservationRecord record) {
+        if (record.id < 0) return;
+        LongOpenHashSet sectionKeys = new LongOpenHashSet();
+        for (LongIterator it = record.cells.iterator(); it.hasNext();) {
+            long cell = it.nextLong();
+            sectionKeys.add(
+                    sectionKey(
+                            CoordinatePacker.unpackX(cell),
+                            CoordinatePacker.unpackY(cell),
+                            CoordinatePacker.unpackZ(cell)));
+        }
+        for (LongIterator it = sectionKeys.iterator(); it.hasNext();) {
+            long key = it.nextLong();
+            ObservedSection section = sections.get(key);
+            if (section == null) continue;
+            int before = section.size();
+            if (section.remove(record.id)) sections.remove(key);
+            observedCells -= before - section.size();
+        }
+        records.remove(record.id);
+        record.cells.clear();
+        record.changed.clear();
+        record.id = -1;
+    }
+
+    /**
+     * Marks the cell {@code x y z} pending if it is observed. The block-change hot path.
+     */
+    public void onCellChanged(int x, int y, int z) {
+        if (Thread.currentThread() != owner) {
+            offThreadCells.add(CoordinatePacker.pack(x, y, z));
+            return;
+        }
+        if (isObserved(x, y, z)) pending.add(CoordinatePacker.pack(x, y, z));
+    }
+
+    /**
+     * Marks the cell {@code x y z} changed if it is observed, even if its capture turns out the same, for state of a
+     * tile entity the capture does not carry.
+     */
+    public void notifyChanged(int x, int y, int z) {
+        long cell = CoordinatePacker.pack(x, y, z);
+        if (Thread.currentThread() != owner) {
+            offThreadForced.add(cell);
+            return;
+        }
+        if (!isObserved(x, y, z)) return;
+        pending.add(cell);
+        forced.add(cell);
+    }
+
+    /**
+     * Marks every observed cell of the section {@code cx cy cz} pending, for code that writes a section's storage
+     * directly.
+     */
+    public void notifySectionChanged(int cx, int cy, int cz) {
+        long key = CoordinatePacker.pack(cx, cy, cz);
+        if (Thread.currentThread() != owner) {
+            offThreadSections.add(key);
+            return;
+        }
+        markSection(key, pending);
+    }
+
+    /**
+     * Marks every observed cell of the chunk {@code cx cz} pending, since a chunk read from disk sets its blocks
+     * without notifications.
+     */
+    public void onChunkLoaded(int cx, int cz) {
+        for (int cy = 0; cy < CellCapture.WORLD_HEIGHT >> 4; cy++)
+            markSection(CoordinatePacker.pack(cx, cy, cz), pending);
+    }
+
+    /**
+     * Captures every observed cell of the chunk {@code cx cz} as it is saved. The chunk must still be loaded.
+     * Differences are reported in the next pass.
+     */
+    public void onChunkUnloading(int cx, int cz) {
+        for (int cy = 0; cy < CellCapture.WORLD_HEIGHT >> 4; cy++) {
+            ObservedSection section = sections.get(CoordinatePacker.pack(cx, cy, cz));
+            if (section == null) continue;
+            for (int i = 0; i < section.size(); i++) {
+                long cell = cellOf(cx, cy, cz, section.localAt(i));
+                if (read(cell) && section.differs(i, scratch)) {
+                    section.store(i, scratch, section.lastCapturedAt(i));
+                    changedAtUnload.add(cell);
+                }
+            }
+        }
+    }
+
+    /**
+     * Captures the pending cells, updates the stored captures and tells each record which of its cells changed.
+     *
+     * @param tick the server tick, stored as the time of each capture
+     */
+    public void runPass(int tick) {
+        currentTick = tick;
+        drainOffThread();
+        LongOpenHashSet passCells = pending, passForced = forced;
+        pending = dirty;
+        forced = dirtyForced;
+        dirty = passCells;
+        dirtyForced = passForced;
+        for (LongIterator it = passCells.iterator(); it.hasNext();) {
+            long cell = it.nextLong();
+            capture(cell, passForced.contains(cell), tick);
+        }
+        passCells.clear();
+        passForced.clear();
+        for (LongIterator it = changedAtUnload.iterator(); it.hasNext();) markChanged(it.nextLong());
+        changedAtUnload.clear();
+        for (ObservationRecord record : touched) {
+            if (record.id < 0) continue;
+            try {
+                record.onCellsChanged(record.changed);
+            } catch (RuntimeException e) {
+                StructureLib.LOGGER.error("A structure observer failed to handle changed cells", e);
+            }
+            record.changed.clear();
+        }
+        touched.clear();
+    }
+
+    private void capture(long cell, boolean forced, int tick) {
+        ObservedSection section = sectionOf(cell);
+        if (section == null) return;
+        int i = section.find(localOf(cell));
+        if (i < 0 || !read(cell)) return;
+        boolean differs = section.differs(i, scratch);
+        if (differs) section.store(i, scratch, tick);
+        if (differs || forced) markChanged(cell);
+    }
+
+    private void markChanged(long cell) {
+        ObservedSection section = sectionOf(cell);
+        if (section == null) return;
+        int i = section.find(localOf(cell));
+        if (i < 0) return;
+        for (int id : section.observersAt(i)) {
+            ObservationRecord record = records.get(id);
+            if (record == null) continue;
+            if (record.changed.isEmpty()) touched.add(record);
+            record.changed.add(cell);
+        }
+    }
+
+    private void drainOffThread() {
+        for (Long cell; (cell = offThreadCells.poll()) != null;) {
+            int x = CoordinatePacker.unpackX(cell), y = CoordinatePacker.unpackY(cell),
+                    z = CoordinatePacker.unpackZ(cell);
+            if (isObserved(x, y, z)) pending.add((long) cell);
+        }
+        for (Long cell; (cell = offThreadForced.poll()) != null;) {
+            int x = CoordinatePacker.unpackX(cell), y = CoordinatePacker.unpackY(cell),
+                    z = CoordinatePacker.unpackZ(cell);
+            if (isObserved(x, y, z)) {
+                pending.add((long) cell);
+                forced.add((long) cell);
+            }
+        }
+        for (Long key; (key = offThreadSections.poll()) != null;) markSection(key, pending);
+    }
+
+    private boolean isObserved(int x, int y, int z) {
+        ObservedSection section = sections.get(sectionKey(x, y, z));
+        return section != null && section.find(ObservedSection.localIndex(x, y, z)) >= 0;
+    }
+
+    private void markSection(long key, LongOpenHashSet into) {
+        ObservedSection section = sections.get(key);
+        if (section == null) return;
+        int cx = CoordinatePacker.unpackX(key), cy = CoordinatePacker.unpackY(key), cz = CoordinatePacker.unpackZ(key);
+        for (int i = 0; i < section.size(); i++) into.add(cellOf(cx, cy, cz, section.localAt(i)));
+    }
+
+    private ObservedSection sectionOf(long cell) {
+        return sections.get(
+                sectionKey(
+                        CoordinatePacker.unpackX(cell),
+                        CoordinatePacker.unpackY(cell),
+                        CoordinatePacker.unpackZ(cell)));
+    }
+
+    private static short localOf(long cell) {
+        return ObservedSection.localIndex(
+                CoordinatePacker.unpackX(cell),
+                CoordinatePacker.unpackY(cell),
+                CoordinatePacker.unpackZ(cell));
+    }
+
+    private static long cellOf(int cx, int cy, int cz, short local) {
+        return CoordinatePacker.pack(
+                cx << 4 | ObservedSection.localX(local),
+                cy << 4 | ObservedSection.localY(local),
+                cz << 4 | ObservedSection.localZ(local));
+    }
+
+    private boolean read(long cell) {
+        return source.read(
+                CoordinatePacker.unpackX(cell),
+                CoordinatePacker.unpackY(cell),
+                CoordinatePacker.unpackZ(cell),
+                scratch);
+    }
+}
