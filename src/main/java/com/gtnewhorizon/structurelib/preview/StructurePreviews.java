@@ -40,7 +40,7 @@ public final class StructurePreviews {
     private static final IStructurePreviewSource BLOCK_SOURCE = new IStructurePreviewSource() {};
     private static final Map<Item, IStructurePreviewSource> SOURCES = new IdentityHashMap<>();
     private static final SnapshotCache CACHE = new SnapshotCache();
-    private static final Map<SnapshotCache.Key, Optional<PreviewTiers>> TIERS = new HashMap<>();
+    private static final Map<SnapshotCache.Key, Optional<TierScan.Result>> SCANS = new HashMap<>();
     private static final List<StructureMesh> MESHES = new ArrayList<>();
     private static long sectionNanos;
 
@@ -58,7 +58,7 @@ public final class StructurePreviews {
     public static void registerSource(Item item, IStructurePreviewSource source) {
         SOURCES.put(item, source);
         CACHE.clear();
-        TIERS.clear();
+        SCANS.clear();
     }
 
     /**
@@ -91,8 +91,7 @@ public final class StructurePreviews {
     }
 
     @Nullable
-    private static StructureSnapshot tryBuild(IStructurePreviewSource source, ItemStack controller,
-            PreviewSettings settings) {
+    static StructureSnapshot tryBuild(IStructurePreviewSource source, ItemStack controller, PreviewSettings settings) {
         try {
             return StructurePreviewBuilder.build(source, controller, settings);
         } catch (RuntimeException e) {
@@ -102,67 +101,35 @@ public final class StructurePreviews {
     }
 
     /**
-     * The tiers and channel values that change the structure {@code controller} places, found once per controller, or
-     * null if it has no structure or finding them failed.
-     * <p>
-     * The tier is the larger of the tiers its elements distinguish, from {@link TierScan}, and the smallest projector
-     * stack size at which its shape stops growing. Snapshots built on the way at tiers the preview can show are cached.
+     * The tiers and channel values that change the structure {@code controller} places, found once per controller with
+     * a {@link StructureScan}, or null if it has no structure or its build failed.
      *
      * @throws IllegalStateException off the client thread, or while the client is not connected to a world
      */
     @Nullable
     public static PreviewTiers getTiers(ItemStack controller) {
-        StructurePreviewBuilder.checkCanBuild();
+        StructureScan scan = startScan(controller);
+        while (!scan.isDone()) scan.step();
+        return scan.tiers();
+    }
+
+    /**
+     * The scan of the structure {@code controller} places: already done if the controller was scanned before, and
+     * otherwise a new scan whose result is kept once it finishes.
+     */
+    public static StructureScan startScan(ItemStack controller) {
         IStructurePreviewSource source = getSource(controller);
-        if (source == null) return null;
+        if (source == null) return StructureScan.finished(null);
         SnapshotCache.Key key = SnapshotCache.Key.of(source, controller, PreviewSettings.DEFAULT);
-        Optional<PreviewTiers> cached = TIERS.get(key);
-        if (cached != null) return cached.orElse(null);
-        PreviewTiers tiers = null;
-        try {
-            tiers = findTiers(source, controller, key);
-        } catch (RuntimeException e) {
-            StructureLib.LOGGER.warn("Finding the tiers of the structure preview of {} failed", controller, e);
-        }
-        TIERS.put(key.detached(), Optional.ofNullable(tiers));
-        return tiers;
+        Optional<TierScan.Result> kept = SCANS.get(key);
+        return kept != null ? StructureScan.finished(kept.orElse(null)) : new StructureScan(source, controller, key);
     }
 
-    @Nullable
-    private static PreviewTiers findTiers(IStructurePreviewSource source, ItemStack controller,
-            SnapshotCache.Key defaultKey) {
-        StructurePreviewBuilder.Scanned scanned = StructurePreviewBuilder.buildScanned(source, controller);
-        cache(defaultKey, scanned == null ? null : scanned.snapshot());
-        if (scanned == null) return null;
-        /*
-         * Bisects for the smallest stack size whose shape matches the largest stack's, which passes over minimum sizes
-         * and sizes that grow every other step. This assumes the shape stays at its largest once it gets there.
-         */
-        Map<Integer, StructureSnapshot> built = new HashMap<>();
-        int sizedTier = 1;
-        StructureSnapshot largest = tryBuild(source, controller, stackSettings(TierScan.MAX_TIER));
-        built.put(TierScan.MAX_TIER, largest);
-        if (largest != null && !largest.sameShape(scanned.snapshot())) {
-            int below = 1;
-            sizedTier = TierScan.MAX_TIER;
-            while (sizedTier - below > 1) {
-                int tier = (below + sizedTier) / 2;
-                StructureSnapshot snapshot = tryBuild(source, controller, stackSettings(tier));
-                built.put(tier, snapshot);
-                if (snapshot != null && snapshot.sameShape(largest)) sizedTier = tier;
-                else below = tier;
-            }
-        }
-        PreviewTiers elementTiers = scanned.tiers();
-        int maxTier = Math.max(sizedTier, elementTiers.maxTier());
-        built.forEach(
-                (tier, snapshot) -> {
-                    if (tier <= maxTier) cache(SnapshotCache.Key.of(source, controller, stackSettings(tier)), snapshot);
-                });
-        return new PreviewTiers(maxTier, elementTiers.maxChannelValues());
+    static void keepScan(SnapshotCache.Key key, @Nullable TierScan.Result result) {
+        SCANS.put(key.detached(), Optional.ofNullable(result));
     }
 
-    private static PreviewSettings stackSettings(int stackSize) {
+    static PreviewSettings stackSettings(int stackSize) {
         return new PreviewSettings(stackSize, Collections.emptyMap(), PreviewSettings.DEFAULT.facing());
     }
 
@@ -218,7 +185,7 @@ public final class StructurePreviews {
         Minecraft.getMinecraft().func_152344_a(() -> {
             for (StructureMesh mesh : new ArrayList<>(MESHES)) mesh.delete();
             CACHE.clear();
-            TIERS.clear();
+            SCANS.clear();
             StructurePreviewWorld.release();
         });
     }

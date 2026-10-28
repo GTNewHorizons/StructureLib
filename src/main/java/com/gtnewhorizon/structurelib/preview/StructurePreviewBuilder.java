@@ -59,27 +59,27 @@ public final class StructurePreviewBuilder {
     }
 
     /**
-     * A structure built at the default settings, and the tiers its elements' answers distinguish.
+     * A built structure, and what {@link TierScan} found from its elements.
      */
     @Desugar
-    record Scanned(StructureSnapshot snapshot, PreviewTiers tiers) {}
+    record Scanned(StructureSnapshot snapshot, TierScan.Result scan) {}
 
     /**
-     * Builds the structure of the controller {@code controller} places at the default settings and scans its elements
+     * Builds the structure of the controller {@code controller} places with {@code settings} and scans its elements
      * with {@link TierScan}, or returns null if it places nothing that has a structure.
      *
      * @throws IllegalStateException off the client thread, or while the client is not connected to a world
      */
     @Nullable
-    static Scanned buildScanned(IStructurePreviewSource source, ItemStack controller) {
-        PreviewTiers[] tiers = new PreviewTiers[1];
-        StructureSnapshot snapshot = build(source, controller, PreviewSettings.DEFAULT, scanned -> tiers[0] = scanned);
-        return snapshot == null ? null : new Scanned(snapshot, tiers[0]);
+    static Scanned buildScanned(IStructurePreviewSource source, ItemStack controller, PreviewSettings settings) {
+        TierScan.Result[] scan = new TierScan.Result[1];
+        StructureSnapshot snapshot = build(source, controller, settings, result -> scan[0] = result);
+        return snapshot == null ? null : new Scanned(snapshot, scan[0]);
     }
 
     @Nullable
     private static StructureSnapshot build(IStructurePreviewSource source, ItemStack controller,
-            PreviewSettings settings, @Nullable Consumer<PreviewTiers> tierSink) {
+            PreviewSettings settings, @Nullable Consumer<TierScan.Result> scanSink) {
         checkCanBuild();
         StructurePreviewWorld world = StructurePreviewWorld.acquire();
         try {
@@ -101,7 +101,7 @@ public final class StructurePreviewBuilder {
                 source.afterBuild(tile, trigger);
             }
             if (source.tickAfterBuild()) tick(world);
-            if (tierSink != null) tierSink.accept(
+            if (scanSink != null) scanSink.accept(
                     TierScan.scan(
                             world,
                             AutoPlaceEnvironment.fromLegacy(CreativeItemSource.INSTANCE, player, chat -> {}),

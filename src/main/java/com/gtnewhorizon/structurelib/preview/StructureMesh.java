@@ -9,7 +9,10 @@ import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import javax.annotation.Nullable;
@@ -21,13 +24,16 @@ import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IIcon;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraftforge.client.ForgeHooksClient;
 
+import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizon.gtnhlib.client.renderer.DirectTessellator;
 import com.gtnewhorizon.gtnhlib.client.renderer.TessellatorManager;
 import com.gtnewhorizon.gtnhlib.client.renderer.vao.IVertexArrayObject;
@@ -45,6 +51,9 @@ import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.relauncher.ReflectionHelper;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -68,6 +77,9 @@ import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
  */
 @SideOnly(Side.CLIENT)
 public final class StructureMesh {
+
+    @Desugar
+    private record IngredientKey(Item item, int damage, @Nullable NBTTagCompound tag) {}
 
     /**
      * Render passes: opaque and cutout blocks, then translucent blocks.
@@ -101,6 +113,8 @@ public final class StructureMesh {
     private final Long2ObjectMap<TileEntity> tiles = new Long2ObjectOpenHashMap<>();
     private final List<TileEntity> specialTiles = new ArrayList<>();
     private final Set<TextureAtlasSprite> animatedSprites = new ReferenceOpenHashSet<>();
+    @Nullable
+    private List<ItemStack> ingredients;
     private double focusX, focusY, focusZ;
     private boolean pendingSorted;
     private boolean deleted;
@@ -240,6 +254,58 @@ public final class StructureMesh {
             StructureLib.LOGGER.debug("Picking {} in a structure preview failed", block, e);
             return null;
         }
+    }
+
+    /**
+     * The items the structure is built from: the picked item of every block, counted in the stack size, most numerous
+     * first. The stacks must not be changed.
+     */
+    public List<ItemStack> ingredients() {
+        if (ingredients != null) return ingredients;
+        Long2ObjectMap<NBTTagCompound> tileTags = snapshot.tileTags();
+        Long2IntOpenHashMap blockCounts = new Long2IntOpenHashMap();
+        Long2LongOpenHashMap blockCells = new Long2LongOpenHashMap();
+        LongArrayList tileCells = new LongArrayList();
+        for (Long2ObjectMap.Entry<StructurePreviewWorld.Section> e : snapshot.sections().long2ObjectEntrySet()) {
+            long key = e.getLongKey();
+            int baseX = CoordinatePacker.unpackX(key) << 4, baseY = CoordinatePacker.unpackY(key) << 4,
+                    baseZ = CoordinatePacker.unpackZ(key) << 4;
+            StructurePreviewWorld.Section section = e.getValue();
+            for (int i = 0; i < section.blocks.length; i++) {
+                if (section.blocks[i] == null) continue;
+                long cell = CoordinatePacker.pack(baseX + (i & 15), baseY + (i >> 8), baseZ + (i >> 4 & 15));
+                if (tileTags.containsKey(cell)) {
+                    tileCells.add(cell);
+                } else {
+                    long block = (long) Block.getIdFromBlock(section.blocks[i]) << 16 | (section.metas[i] & 0xFFFF);
+                    if (blockCounts.addTo(block, 1) == 0) blockCells.put(block, cell);
+                }
+            }
+        }
+        Map<IngredientKey, ItemStack> counted = new LinkedHashMap<>();
+        for (Long2IntMap.Entry e : blockCounts.long2IntEntrySet())
+            count(counted, blockCells.get(e.getLongKey()), e.getIntValue());
+        for (int i = 0; i < tileCells.size(); i++) count(counted, tileCells.getLong(i), 1);
+        if (pending.isEmpty()) dropMeshingTiles();
+        List<ItemStack> sorted = new ArrayList<>(counted.values());
+        sorted.sort(Comparator.comparingInt((ItemStack stack) -> stack.stackSize).reversed());
+        ingredients = Collections.unmodifiableList(sorted);
+        return ingredients;
+    }
+
+    private void count(Map<IngredientKey, ItemStack> counted, long cell, int count) {
+        ItemStack picked = pickBlock(
+                CoordinatePacker.unpackX(cell),
+                CoordinatePacker.unpackY(cell),
+                CoordinatePacker.unpackZ(cell));
+        if (picked == null || picked.getItem() == null) return;
+        counted.computeIfAbsent(
+                new IngredientKey(picked.getItem(), picked.getItemDamage(), picked.getTagCompound()),
+                k -> {
+                    ItemStack total = picked.copy();
+                    total.stackSize = 0;
+                    return total;
+                }).stackSize += count;
     }
 
     /**

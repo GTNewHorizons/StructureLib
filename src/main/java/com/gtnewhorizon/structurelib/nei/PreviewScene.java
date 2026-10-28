@@ -11,6 +11,7 @@ import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.RenderGlobal;
@@ -44,15 +45,23 @@ import com.gtnewhorizon.structurelib.preview.StructurePreviews;
 import com.gtnewhorizon.structurelib.preview.StructureSnapshot;
 
 import codechicken.nei.PositionedStack;
+import codechicken.nei.recipe.CatalystInfo;
+import codechicken.nei.recipe.CatalystInfoList;
+import codechicken.nei.recipe.GuiRecipe;
+import codechicken.nei.recipe.RecipeCatalysts;
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
 /**
- * The structure shown in the NEI preview: the snapshot's meshes in a viewport with an orbit camera, sliders for the
- * shown layer, the tier and each channel, and buttons that project the structure as a free hologram and copy its
- * channels to the held projector.
+ * The structure shown in the NEI preview, drawn in a viewport with an orbit camera.
  * <p>
- * Dragging with the left button orbits, dragging with the middle button pans and scrolling zooms. Hovering a block
+ * Sliders pick the shown layer, the tier, and each channel. Buttons project the structure as a free hologram, copy its
+ * channels to the held projector, list its ingredients in place of the viewport, and, on a page opened from an AE2
+ * pattern terminal with NotEnoughEnergistics loaded, send the ingredients to the terminal. NEI's catalyst column lists
+ * the ingredients with their counts.
+ * <p>
+ * Dragging with the left button orbits, dragging with the middle button pans, and scrolling zooms. Hovering a block
  * shows its tooltip, and right-clicking it lists the items its element accepts there.
  */
 @SideOnly(Side.CLIENT)
@@ -63,10 +72,14 @@ final class PreviewScene {
     private static final int SLOT = 18;
     private static final float FOV = 60;
     private static final int HOVER_COLOR = 0x202020, SELECTED_COLOR = 0xFF4040;
+    private static final int SLOT_COLOR = 0xFF8B8B8B, SLOT_SHADOW = 0xFF373737, SLOT_LIGHT = 0xFFFFFFFF;
+    private static final boolean NEE = Loader.isModLoaded("neenergistics");
     private static final FloatBuffer MATRIX = BufferUtils.createFloatBuffer(16);
 
     @Nullable
     private ItemStack controller;
+    @Nullable
+    private ItemStack initialTrigger;
     private ItemStack trigger = newTrigger();
     @Nullable
     private PreviewTiers tiers;
@@ -94,20 +107,33 @@ final class PreviewScene {
     @Nullable
     private ItemStack hoveredStack;
     private List<PositionedStack> candidates = Collections.emptyList();
+    private boolean showIngredients;
+    private int ingredientRow;
+    private List<PositionedStack> ingredients = Collections.emptyList();
+    @Nullable
+    private List<ItemStack> catalysts;
 
-    private static ItemStack newTrigger() {
+    /**
+     * A projector at its default settings.
+     */
+    static ItemStack newTrigger() {
         return new ItemStack(StructureLibAPI.getDefaultHologramItem());
     }
 
     /**
-     * Shows the structure {@code stack} places, keeping the camera and settings if it is already shown.
+     * Shows the structure placed by {@code stack}, built with {@code trigger} until the controls change it. Keeps the
+     * camera and settings if that structure is already shown from the same trigger.
      */
-    void show(ItemStack stack) {
-        if (controller != null && ItemStack.areItemStacksEqual(controller, stack)) return;
+    void show(ItemStack stack, ItemStack trigger) {
+        if (controller != null && ItemStack.areItemStacksEqual(controller, stack)
+                && ItemStack.areItemStacksEqual(initialTrigger, trigger))
+            return;
         release();
         controller = stack.copy();
-        trigger = newTrigger();
+        initialTrigger = trigger.copy();
+        this.trigger = trigger.copy();
         layer = 0;
+        showIngredients = false;
         try {
             tiers = StructurePreviews.getTiers(controller);
         } catch (IllegalStateException e) {
@@ -125,11 +151,28 @@ final class PreviewScene {
         snapshot = null;
         tiers = null;
         controller = null;
+        initialTrigger = null;
         clearSelection();
+        updateCatalysts();
     }
 
-    List<PositionedStack> candidates() {
-        return candidates;
+    /**
+     * Lists the ingredients of the shown structure in the catalyst column of the preview page.
+     */
+    void updateCatalysts() {
+        List<ItemStack> shown = mesh == null ? Collections.emptyList() : mesh.ingredients();
+        if (shown == catalysts) return;
+        catalysts = shown;
+        CatalystInfoList list = new CatalystInfoList(StructurePreviewHandler.ID);
+        for (int i = 0; i < shown.size(); i++) list.add(new CatalystInfo(shown.get(i), shown.size() - i));
+        RecipeCatalysts.putRecipeCatalysts(StructurePreviewHandler.ID, list);
+    }
+
+    /**
+     * The stacks the page shows: the ingredient list, or the selected cell's candidates.
+     */
+    List<PositionedStack> stacks() {
+        return showIngredients ? ingredients : candidates;
     }
 
     private void rebuild(boolean resetCamera) {
@@ -209,8 +252,21 @@ final class PreviewScene {
                                 rebuildPending = true;
                             }));
         }
-        addButton("P", "project", this::project);
-        if (!channels.isEmpty()) addButton("C", "copyChannels", this::copyChannels);
+        addButton("P", tr("project"), this::project);
+        if (!channels.isEmpty()) addButton("C", tr("copyChannels"), this::copyChannels);
+        addButton("I", tr("ingredients"), this::toggleIngredients);
+        if (NEE && mesh != null
+                && Minecraft.getMinecraft().currentScreen instanceof GuiRecipe<?>gui
+                && NEEPatterns.isFromPatternTerminal(gui)) {
+            int slots = NEEPatterns.inputSlots(gui), needed = mesh.ingredients().size();
+            GuiButton button = addButton(
+                    "E",
+                    needed <= slots ? tr("pattern")
+                            : StatCollector
+                                    .translateToLocalFormatted("structurelib.preview.patternTooSmall", needed, slots),
+                    this::sendPattern);
+            button.enabled = needed <= slots;
+        }
 
         // The layer slider shares the first row with the buttons. The others take one column, or two when one
         // column would push the scene below its minimum height.
@@ -234,12 +290,53 @@ final class PreviewScene {
             button.xPosition = WIDTH - buttonsWidth + BUTTON_GAP + i * (BUTTON_SIZE + BUTTON_GAP);
             button.yPosition = sceneHeight + ROW_GAP;
         }
+        layoutIngredients();
     }
 
-    private void addButton(String text, String tooltipKey, Runnable action) {
-        buttons.add(new GuiButton(buttons.size(), 0, 0, BUTTON_SIZE, BUTTON_SIZE, text));
+    /**
+     * Places the rows of the ingredient list that fit in the viewport, starting at {@link #ingredientRow}.
+     */
+    private void layoutIngredients() {
+        if (!showIngredients || mesh == null) {
+            ingredients = Collections.emptyList();
+            return;
+        }
+        List<ItemStack> all = mesh.ingredients();
+        int columns = WIDTH / SLOT, rows = Math.max(1, sceneHeight / SLOT);
+        int totalRows = (all.size() + columns - 1) / columns;
+        ingredientRow = MathHelper.clamp_int(ingredientRow, 0, Math.max(0, totalRows - rows));
+        int left = (WIDTH - columns * SLOT) / 2, first = ingredientRow * columns;
+        ingredients = new ArrayList<>();
+        for (int i = first; i < Math.min(all.size(), first + rows * columns); i++) {
+            int index = i - first;
+            ingredients.add(
+                    new PositionedStack(
+                            all.get(i).copy(),
+                            left + index % columns * SLOT + 1,
+                            index / columns * SLOT + 1,
+                            false));
+        }
+    }
+
+    private void toggleIngredients() {
+        showIngredients = !showIngredients;
+        ingredientRow = 0;
+        hasHovered = false;
+        clearSelection();
+        layoutIngredients();
+    }
+
+    private void sendPattern() {
+        if (mesh != null && Minecraft.getMinecraft().currentScreen instanceof GuiRecipe<?>gui)
+            NEEPatterns.send(gui, mesh.ingredients());
+    }
+
+    private GuiButton addButton(String text, String tooltip, Runnable action) {
+        GuiButton button = new GuiButton(buttons.size(), 0, 0, BUTTON_SIZE, BUTTON_SIZE, text);
+        buttons.add(button);
         buttonActions.add(action);
-        buttonTooltips.add(tooltipKey);
+        buttonTooltips.add(tooltip);
+        return button;
     }
 
     private void project() {
@@ -279,6 +376,8 @@ final class PreviewScene {
             FontRenderer font = mc.fontRenderer;
             String text = controller == null ? "" : tr("unavailable");
             font.drawString(text, (WIDTH - font.getStringWidth(text)) / 2, HEIGHT / 2, 0x404040);
+        } else if (showIngredients) {
+            for (PositionedStack stack : ingredients) drawSlot(stack.relx - 1, stack.rely - 1);
         } else {
             drawScene(
                     mc,
@@ -292,6 +391,12 @@ final class PreviewScene {
         for (GuiButton button : buttons) button.drawButton(mc, mouseX, mouseY);
         lastMouseX = mouseX;
         lastMouseY = mouseY;
+    }
+
+    private static void drawSlot(int x, int y) {
+        Gui.drawRect(x, y, x + SLOT, y + SLOT, SLOT_LIGHT);
+        Gui.drawRect(x, y, x + SLOT - 1, y + SLOT - 1, SLOT_SHADOW);
+        Gui.drawRect(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1, SLOT_COLOR);
     }
 
     /**
@@ -492,7 +597,7 @@ final class PreviewScene {
             }
         }
         for (PreviewSlider slider : sliders) if (button == 0 && slider.mousePressed(mouseX, mouseY)) return true;
-        if (snapshot == null || !isInScene(mouseX, mouseY)) return false;
+        if (snapshot == null || showIngredients || isOverStack() || !isInScene(mouseX, mouseY)) return false;
         if (button == 0) rotating = true;
         else if (button == 2) panning = true;
         else if (button == 1) select();
@@ -522,6 +627,17 @@ final class PreviewScene {
         }
     }
 
+    /**
+     * Whether the mouse is over one of the page's stacks, whose clicks NEI handles.
+     */
+    private boolean isOverStack() {
+        for (PositionedStack stack : stacks()) {
+            if (mouseX >= stack.relx && mouseX < stack.relx + 16 && mouseY >= stack.rely && mouseY < stack.rely + 16)
+                return true;
+        }
+        return false;
+    }
+
     private void clearSelection() {
         hasSelected = false;
         candidates = Collections.emptyList();
@@ -530,6 +646,11 @@ final class PreviewScene {
     boolean mouseScrolled(int scroll) {
         for (PreviewSlider slider : sliders) if (slider.mouseScrolled(mouseX, mouseY, scroll)) return true;
         if (snapshot == null || !isInScene(mouseX, mouseY)) return false;
+        if (showIngredients) {
+            ingredientRow -= Integer.signum(scroll);
+            layoutIngredients();
+            return true;
+        }
         distance = MathHelper.clamp_float(distance * (scroll > 0 ? 0.9f : 1.1f), 1f, 500f);
         return true;
     }
@@ -548,7 +669,7 @@ final class PreviewScene {
             if (mouseX >= button.xPosition && mouseX < button.xPosition + BUTTON_SIZE
                     && mouseY >= button.yPosition
                     && mouseY < button.yPosition + BUTTON_SIZE) {
-                tooltip.add(tr(buttonTooltips.get(i)));
+                tooltip.add(buttonTooltips.get(i));
                 return;
             }
         }

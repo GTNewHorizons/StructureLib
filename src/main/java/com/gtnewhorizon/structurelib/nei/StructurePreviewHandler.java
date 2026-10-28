@@ -17,9 +17,8 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
 /**
- * The NEI recipe page that previews the structure of a controller. Looking up the recipes of an item that places a
- * controller shows its structure in a {@link PreviewScene}; the right-clicked cell's candidates are the page's stacks.
- * The scene frees its meshes once no preview page is open.
+ * The NEI recipe page that previews the structure of a controller in a {@link PreviewScene}. The recipes of a
+ * controller show its structure. The usages of an item show the structures that place it, at the lowest tier that does.
  */
 @SideOnly(Side.CLIENT)
 public final class StructurePreviewHandler extends TemplateRecipeHandler {
@@ -30,10 +29,12 @@ public final class StructurePreviewHandler extends TemplateRecipeHandler {
     private final class Preview extends CachedRecipe {
 
         private final ItemStack controller;
+        private final ItemStack trigger;
 
-        private Preview(ItemStack controller) {
+        private Preview(ItemStack controller, ItemStack trigger) {
             this.controller = controller.copy();
             this.controller.stackSize = 1;
+            this.trigger = trigger;
         }
 
         @Override
@@ -43,13 +44,19 @@ public final class StructurePreviewHandler extends TemplateRecipeHandler {
 
         @Override
         public List<PositionedStack> getOtherStacks() {
-            return SCENE.candidates();
+            return SCENE.stacks();
         }
     }
 
     @Override
     public void loadCraftingRecipes(ItemStack result) {
-        if (ControllerIndex.isController(result)) arecipes.add(new Preview(result));
+        if (PreviewIndex.isController(result)) arecipes.add(new Preview(result, PreviewScene.newTrigger()));
+    }
+
+    @Override
+    public void loadUsageRecipes(ItemStack ingredient) {
+        for (PreviewIndex.Use use : PreviewIndex.usesOf(ingredient))
+            arecipes.add(new Preview(use.controller(), use.placed().applyTo(PreviewScene.newTrigger())));
     }
 
     @Override
@@ -69,12 +76,19 @@ public final class StructurePreviewHandler extends TemplateRecipeHandler {
 
     @Override
     public void drawBackground(int recipe) {
-        SCENE.show(((Preview) arecipes.get(recipe)).controller);
+        Preview preview = (Preview) arecipes.get(recipe);
+        SCENE.show(preview.controller, preview.trigger);
         SCENE.draw();
     }
 
     @Override
     public void drawForeground(int recipe) {}
+
+    @Override
+    public void onUpdate() {
+        super.onUpdate();
+        SCENE.updateCatalysts();
+    }
 
     @Override
     public boolean mouseClicked(GuiRecipe<?> gui, int button, int recipe) {
