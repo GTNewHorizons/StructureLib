@@ -5,6 +5,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
+import net.minecraft.world.ChunkCoordIntPair;
+
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.StructureLib;
 
@@ -15,6 +17,8 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
 /**
  * Observes the cells structures in one world depend on, and tells the records observing them when they change.
@@ -41,6 +45,8 @@ public final class StructureOverlord {
     private LongOpenHashSet pending = new LongOpenHashSet(), dirty = new LongOpenHashSet();
     private LongOpenHashSet forced = new LongOpenHashSet(), dirtyForced = new LongOpenHashSet();
     private final LongOpenHashSet changedAtUnload = new LongOpenHashSet();
+    private final Long2ObjectOpenHashMap<ReferenceOpenHashSet<ObservationRecord>> chunkWatchers = new Long2ObjectOpenHashMap<>();
+    private final ReferenceLinkedOpenHashSet<ObservationRecord> chunkLoadedFor = new ReferenceLinkedOpenHashSet<>();
     private final ConcurrentLinkedQueue<Long> offThreadCells = new ConcurrentLinkedQueue<>();
     private final ConcurrentLinkedQueue<Long> offThreadForced = new ConcurrentLinkedQueue<>();
     private final ConcurrentLinkedQueue<Long> offThreadSections = new ConcurrentLinkedQueue<>();
@@ -204,9 +210,33 @@ public final class StructureOverlord {
     }
 
     /**
-     * Stops {@code record} observing any cell.
+     * Tells {@code record} when one of {@code chunks}, keyed by {@link ChunkCoordIntPair#chunkXZ2Int}, loads. Replaces
+     * the record's previously watched chunks, dropping any of their loads not yet told.
+     */
+    public void watchChunkLoads(ObservationRecord record, LongCollection chunks) {
+        unwatchChunkLoads(record);
+        for (LongIterator it = chunks.iterator(); it.hasNext();) {
+            long chunk = it.nextLong();
+            record.watchedChunks.add(chunk);
+            chunkWatchers.computeIfAbsent(chunk, k -> new ReferenceOpenHashSet<>()).add(record);
+        }
+    }
+
+    private void unwatchChunkLoads(ObservationRecord record) {
+        chunkLoadedFor.remove(record);
+        for (LongIterator it = record.watchedChunks.iterator(); it.hasNext();) {
+            long chunk = it.nextLong();
+            ReferenceOpenHashSet<ObservationRecord> watchers = chunkWatchers.get(chunk);
+            if (watchers != null && watchers.remove(record) && watchers.isEmpty()) chunkWatchers.remove(chunk);
+        }
+        record.watchedChunks.clear();
+    }
+
+    /**
+     * Stops {@code record} observing any cell or watching any chunk.
      */
     public void stopObserving(ObservationRecord record) {
+        unwatchChunkLoads(record);
         if (record.id < 0) return;
         LongOpenHashSet sectionKeys = new LongOpenHashSet();
         for (LongIterator it = record.cells.iterator(); it.hasNext();) {
@@ -272,12 +302,19 @@ public final class StructureOverlord {
     }
 
     /**
-     * Marks every observed cell of the chunk {@code cx cz} pending, since a chunk read from disk sets its blocks
-     * without notifications.
+     * Marks every observed cell of the chunk {@code cx cz} pending, as a chunk read from disk sets its blocks without
+     * notifications. Queues the records watching the chunk to be told of its load.
      */
     public void onChunkLoaded(int cx, int cz) {
         for (int cy = 0; cy < CellCapture.WORLD_HEIGHT >> 4; cy++)
             markSection(CoordinatePacker.pack(cx, cy, cz), pending);
+        long chunk = ChunkCoordIntPair.chunkXZ2Int(cx, cz);
+        ReferenceOpenHashSet<ObservationRecord> watchers = chunkWatchers.remove(chunk);
+        if (watchers == null) return;
+        for (ObservationRecord record : watchers) {
+            record.watchedChunks.remove(chunk);
+            chunkLoadedFor.add(record);
+        }
     }
 
     /**
@@ -341,6 +378,17 @@ public final class StructureOverlord {
             record.changed.clear();
         }
         touched.clear();
+        if (!chunkLoadedFor.isEmpty()) {
+            ObservationRecord[] loaded = chunkLoadedFor.toArray(new ObservationRecord[0]);
+            chunkLoadedFor.clear();
+            for (ObservationRecord record : loaded) {
+                try {
+                    record.onWatchedChunkLoaded();
+                } catch (RuntimeException e) {
+                    StructureLib.LOGGER.error("A structure observer failed to handle a chunk load", e);
+                }
+            }
+        }
         stats.pass(System.nanoTime() - start);
         return auditNanos;
     }

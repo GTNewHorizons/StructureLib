@@ -21,17 +21,17 @@ import it.unimi.dsi.fastutil.longs.LongList;
 /**
  * The observation of one controller whose structure is validated by its own full check.
  * <p>
- * Each check runs under an {@link ObservationRecorder}; the record then observes exactly the cells the check read. When
- * one of them changes, a new check is requested, unless every element that visited each changed cell has a matcher and
- * keeps its key there, and the cell holds no tile entity. A requested check of a formed structure runs when a grace
- * period has passed since the first change, so the structure keeps running meanwhile and further changes do not
- * postpone the check; an unformed structure is checked after a short delay that restarts with each change, up to a cap
- * counted from the first change. The {@link StructureCoordinator} runs due checks through the controller.
+ * Each check runs under an {@link ObservationRecorder}, and the record then observes exactly the cells read by the
+ * check. A change to one of them requests a new check, unless the cell holds no tile entity and every element that
+ * visited it has a matcher that keeps its key there. A formed structure keeps running until its check, which falls due
+ * a grace period after the first change. An unformed structure is checked a short delay after the latest change, capped
+ * from the first change. The {@link StructureCoordinator} runs due checks through the controller.
  * <p>
- * Once a check has passed, a recorded cell in an unloaded chunk is judged without running its element: the walk passes
- * over it if its stored capture has not changed since that check, and fails if it has. The element's side effects, such
- * as adding a hatch or counting a casing, do not happen for that cell. Until a check has passed, unloaded cells are
- * left to the walker.
+ * Once a check has passed, the walk passes over a recorded cell in an unloaded chunk if its stored capture has not
+ * changed since, and otherwise leaves it to
+ * {@link com.gtnewhorizon.structurelib.structure.IStructureWalker#unloadedCellChanged}. The element does not run for
+ * such a cell, so its side effects, such as adding a hatch, are missing. The check is requested again when one of those
+ * chunks loads. Before any check has passed, unloaded cells are left to the walker.
  */
 public final class LegacyStructureRecord extends ObservationRecord {
 
@@ -128,6 +128,7 @@ public final class LegacyStructureRecord extends ObservationRecord {
         soleKey.clear();
         sharedCells.clear();
         remember(recorder, true);
+        overlord.watchChunkLoads(this, recorder.unloadedChunks);
         valid = result;
         passSequence = result ? overlord.sequence() : NONE;
         clearRequest();
@@ -234,6 +235,11 @@ public final class LegacyStructureRecord extends ObservationRecord {
         if (passSequence == NONE || !cells.contains(cell)) return null;
         long sequence = overlord.sequenceOf(cell);
         return sequence >= 0 && sequence <= passSequence;
+    }
+
+    @Override
+    protected void onWatchedChunkLoaded() {
+        requestCheck();
     }
 
     @Override

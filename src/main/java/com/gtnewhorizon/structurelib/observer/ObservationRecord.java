@@ -14,6 +14,11 @@ public abstract class ObservationRecord {
     int id = -1;
     final LongOpenHashSet cells = new LongOpenHashSet();
     final LongArrayList changed = new LongArrayList();
+    /**
+     * The chunks, keyed by {@link net.minecraft.world.ChunkCoordIntPair#chunkXZ2Int}, whose load this record is told
+     * of.
+     */
+    final LongOpenHashSet watchedChunks = new LongOpenHashSet();
 
     /**
      * The cells this record observes. Do not modify.
@@ -28,4 +33,10 @@ public abstract class ObservationRecord {
      * causes are seen in the next pass.
      */
     protected abstract void onCellsChanged(LongList changedCells);
+
+    /**
+     * Called at the end of a pass after a chunk this record watches through {@link StructureOverlord#watchChunkLoads}
+     * has loaded.
+     */
+    protected void onWatchedChunkLoaded() {}
 }

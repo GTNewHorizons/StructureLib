@@ -161,4 +161,24 @@ class LegacyStructureRecordTest {
         overlord.runPass(1);
         assertFalse(record.unloadedCellPasses(CELL));
     }
+
+    @Test
+    void aCheckThatMetUnloadedCellsIsRequestedAgainWhenTheirChunkLoads() {
+        record.runCheck(() -> {
+            ObservationRecorder.current().visitUnloaded(null, element(null), 4, 64, 4);
+            return true;
+        });
+        overlord.onChunkLoaded(1, 0);
+        overlord.runPass(1);
+        assertEquals(LegacyStructureRecord.NONE, record.dueTick());
+        overlord.onChunkLoaded(0, 0);
+        overlord.runPass(2);
+        assertNotEquals(LegacyStructureRecord.NONE, record.dueTick());
+
+        coordinator.tick(record.dueTick());
+        check(true);
+        overlord.onChunkLoaded(0, 0);
+        overlord.runPass(3);
+        assertEquals(LegacyStructureRecord.NONE, record.dueTick());
+    }
 }

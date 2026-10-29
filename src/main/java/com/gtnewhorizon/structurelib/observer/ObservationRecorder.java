@@ -6,6 +6,7 @@ import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
+import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.World;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
@@ -33,6 +34,10 @@ public final class ObservationRecorder {
      * The element that visited each cell, or a list of them when several did.
      */
     final Long2ObjectOpenHashMap<Object> visitors = new Long2ObjectOpenHashMap<>();
+    /**
+     * The chunks, keyed by {@link ChunkCoordIntPair#chunkXZ2Int}, holding cells a structure walk found unloaded.
+     */
+    final LongOpenHashSet unloadedChunks = new LongOpenHashSet();
 
     ObservationRecorder(LegacyStructureRecord record) {
         this.record = record;
@@ -117,6 +122,7 @@ public final class ObservationRecorder {
     public Boolean visitUnloaded(World world, IStructureElement<?> element, int x, int y, int z) {
         if (world != record.world()) return null;
         visit(world, element, x, y, z);
+        unloadedChunks.add(ChunkCoordIntPair.chunkXZ2Int(x >> 4, z >> 4));
         return record.unloadedCellPasses(CoordinatePacker.pack(x, y, z));
     }
 }
