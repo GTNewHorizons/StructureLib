@@ -3499,7 +3499,15 @@ public class StructureUtility {
                             : recorder.visitUnloaded(world, element, xyz[0], xyz[1], xyz[2]);
                     if (unloaded == null
                             ? !predicate.blockNotLoaded(element, world, xyz[0], xyz[1], xyz[2], abc[0], abc[1], abc[2])
-                            : !unloaded)
+                            : !unloaded && !predicate.unloadedCellChanged(
+                                    element,
+                                    world,
+                                    xyz[0],
+                                    xyz[1],
+                                    xyz[2],
+                                    abc[0],
+                                    abc[1],
+                                    abc[2]))
                         return false;
                 }
                 abc[0] += 1;
