@@ -14,6 +14,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrays;
 import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -394,9 +395,9 @@ public final class StructureOverlord {
     }
 
     /**
-     * Captures the next share of the observed cells, round-robin over sections, so every observed cell in a loaded
-     * chunk is read once per audit cycle even if a change to it reached no notification. The share is the observed
-     * cells divided by the cycle's ticks, cut short when the tick's time cap is spent, which stretches the cycle.
+     * Captures the next share of the observed cells, round-robin over sections in key order, so every observed cell in
+     * a loaded chunk is read once per audit cycle. The share is the observed cell count divided by the cycle's ticks,
+     * cut short when {@code budgetNanos} is spent.
      */
     private void audit(long budgetNanos) {
         if (observedCells == 0) return;
@@ -439,6 +440,7 @@ public final class StructureOverlord {
             stats.lastCycleTicks = currentTick - auditCycleStart;
         }
         auditSections = new LongArrayList(sections.keySet());
+        LongArrays.quickSort(auditSections.elements(), 0, auditSections.size());
         auditSection = 0;
         auditCellIndex = 0;
         auditCycleStart = currentTick;
