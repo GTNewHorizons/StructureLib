@@ -51,6 +51,7 @@ public final class LegacyStructureRecord extends ObservationRecord {
     private long passSequence = NONE;
     private int firstRequest = NONE, dueTick = NONE;
     private boolean removed;
+    private long checksRun;
     private boolean checking, requestedWhileChecking;
 
     /**
@@ -104,8 +105,15 @@ public final class LegacyStructureRecord extends ObservationRecord {
     }
 
     /**
-     * Runs the full check {@code check} under a recorder, then observes exactly the cells it read. Returns the check's
-     * result.
+     * The number of full checks run through {@link #runCheck}.
+     */
+    public long checksRun() {
+        return checksRun;
+    }
+
+    /**
+     * Runs the full check {@code check} under a recorder and observes exactly the cells read by the check. Returns the
+     * check's result.
      */
     public boolean runCheck(BooleanSupplier check) {
         ObservationRecorder recorder = new ObservationRecorder(this);
@@ -116,6 +124,7 @@ public final class LegacyStructureRecord extends ObservationRecord {
         } finally {
             checking = false;
         }
+        checksRun++;
         if (removed) return result;
         LongArrayList dropped = new LongArrayList();
         for (LongIterator it = cells.iterator(); it.hasNext();) {
