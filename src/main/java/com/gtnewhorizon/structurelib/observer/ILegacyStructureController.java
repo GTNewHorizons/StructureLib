@@ -7,9 +7,15 @@ package com.gtnewhorizon.structurelib.observer;
 public interface ILegacyStructureController {
 
     /**
-     * Called by the coordinator when a check of {@code record} is due: after a grace period for a formed structure, or
-     * a short delay for an unformed one, once an observed cell has changed or a check was requested. Run the full check
-     * now through {@link LegacyStructureRecord#runCheck}.
+     * Called when a check of {@code record} is due. Implementations run the full check now through
+     * {@link LegacyStructureRecord#runCheck}.
      */
     void onStructureCheckDue(LegacyStructureRecord record);
+
+    /**
+     * The name of this kind of structure, for log messages.
+     */
+    default String structureName() {
+        return getClass().getName();
+    }
 }

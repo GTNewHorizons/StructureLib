@@ -38,6 +38,11 @@ public final class ObservationRecorder {
      * The chunks, keyed by {@link ChunkCoordIntPair#chunkXZ2Int}, holding cells a structure walk found unloaded.
      */
     final LongOpenHashSet unloadedChunks = new LongOpenHashSet();
+    /**
+     * The first read of each unrecorded cell, or null unless {@link ReadTracer} is tracing.
+     */
+    final Long2ObjectOpenHashMap<Throwable> unrecordedReads = ReadTracer.TRACING ? new Long2ObjectOpenHashMap<>()
+            : null;
 
     ObservationRecorder(LegacyStructureRecord record) {
         this.record = record;
@@ -49,6 +54,10 @@ public final class ObservationRecorder {
     @Nullable
     public static ObservationRecorder current() {
         return CURRENT.get();
+    }
+
+    LegacyStructureRecord record() {
+        return record;
     }
 
     /**

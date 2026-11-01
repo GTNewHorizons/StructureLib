@@ -16,6 +16,7 @@ import cpw.mods.fml.relauncher.Side;
 public class StructureLibCore implements IFMLLoadingPlugin, IEarlyMixinLoader {
 
     public static final String TRACE_BYPASS_WRITES_PROPERTY = "structurelib.traceBypassWrites";
+    public static final String TRACE_STRUCTURE_READS_PROPERTY = "structurelib.traceStructureReads";
 
     @Override
     public String[] getASMTransformerClass() {
@@ -61,6 +62,10 @@ public class StructureLibCore implements IFMLLoadingPlugin, IEarlyMixinLoader {
             mixins.add("observer.MixinExtendedBlockStorage_BypassTracer");
             mixins.add("observer.MixinWorld_BypassTracer");
             mixins.add("observer.MixinChunkProviderServer_BypassTracer");
+        }
+        if (Boolean.getBoolean(TRACE_STRUCTURE_READS_PROPERTY)) {
+            mixins.add("observer.MixinWorld_ReadTracer");
+            mixins.add("observer.MixinChunkProviderServer_ReadTracer");
         }
         return mixins;
     }

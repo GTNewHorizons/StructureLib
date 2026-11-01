@@ -124,6 +124,7 @@ public final class LegacyStructureRecord extends ObservationRecord {
         } finally {
             checking = false;
         }
+        if (ReadTracer.TRACING) ReadTracer.report(this, recorder);
         checksRun++;
         if (removed) return result;
         LongArrayList dropped = new LongArrayList();
@@ -159,6 +160,7 @@ public final class LegacyStructureRecord extends ObservationRecord {
             body.run();
             return null;
         });
+        if (ReadTracer.TRACING) ReadTracer.report(this, recorder);
         if (removed) return;
         overlord.observe(this, recorder.cells);
         remember(recorder, false);
