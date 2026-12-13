@@ -21,6 +21,7 @@ import com.gtnewhorizon.structurelib.ConfigurationHandler;
 import com.gtnewhorizon.structurelib.event.BlockChangeNotifier;
 
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
@@ -30,9 +31,10 @@ import cpw.mods.fml.common.gameevent.TickEvent;
  * unloads. Controllers start observation through {@link #attachLegacy}.
  * <p>
  * A world is observed when it is the server world {@link DimensionManager} holds for its dimension and every filter
- * added through {@link #addWorldFilter} accepts it. Each overlord runs its pass at the end of every server tick, after
- * the other end-of-tick handlers. The block audits of all overlords share one time cap per tick, and the world whose
- * audit goes first rotates each tick.
+ * added through {@link #addWorldFilter} accepts it. No world is observed while CubicChunks is loaded, as its worlds
+ * load blocks by 16³ cube rather than by chunk. Each overlord runs its pass at the end of every server tick, after the
+ * other end-of-tick handlers. The block audits of all overlords share one time cap per tick, and the world whose audit
+ * goes first rotates each tick.
  */
 public final class StructureOverlords {
 
@@ -136,7 +138,7 @@ public final class StructureOverlords {
     }
 
     private static boolean isObserved(World world) {
-        if (world.isRemote || !(world instanceof WorldServer)) return false;
+        if (world.isRemote || !(world instanceof WorldServer) || Loader.isModLoaded("cubicchunks")) return false;
         if (DimensionManager.getWorld(world.provider.dimensionId) != world) return false;
         for (Predicate<World> filter : FILTERS) if (!filter.test(world)) return false;
         return true;
