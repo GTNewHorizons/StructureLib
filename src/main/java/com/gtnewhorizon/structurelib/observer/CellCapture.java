@@ -7,23 +7,17 @@ import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 
 /**
- * Reads the {@link CellState} of a cell from a loaded chunk, without loading a chunk or creating a tile entity. Cells
- * above or below the world are air.
+ * Reads the {@link CellState} of a cell from a loaded chunk, without loading a chunk or creating a tile entity.
  */
 public final class CellCapture {
-
-    static final int WORLD_HEIGHT = 256;
 
     private CellCapture() {}
 
     /**
-     * Captures the cell {@code x y z} of {@code chunk} into {@code out}. Server thread only.
+     * Captures the cell {@code x y z} of {@code chunk} into {@code out}. {@code y} must lie within the chunk's height.
+     * Server thread only.
      */
     public static void capture(Chunk chunk, int x, int y, int z, CellState out) {
-        if (y < 0 || y >= WORLD_HEIGHT) {
-            out.setAir();
-            return;
-        }
         int localX = x & 15, localZ = z & 15;
         Block block = chunk.getBlock(localX, y, localZ);
         int meta = chunk.getBlockMetadata(localX, y, localZ);

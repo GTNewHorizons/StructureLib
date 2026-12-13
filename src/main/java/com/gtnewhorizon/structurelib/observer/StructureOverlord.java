@@ -11,6 +11,8 @@ import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.StructureLib;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntIterator;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -37,6 +39,10 @@ public final class StructureOverlord {
     private final CellSource source;
     private final Thread owner;
     private final Long2ObjectOpenHashMap<ObservedSection> sections = new Long2ObjectOpenHashMap<>();
+    /**
+     * The section y of each observed section, keyed by {@link ChunkCoordIntPair#chunkXZ2Int} of its chunk.
+     */
+    private final Long2ObjectOpenHashMap<IntOpenHashSet> chunkSections = new Long2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<ObservationRecord> records = new Int2ObjectOpenHashMap<>();
     /**
      * {@code { id }} for each record, shared by every cell that record alone observes.
@@ -96,7 +102,7 @@ public final class StructureOverlord {
 
     /**
      * Adds {@code cells} to the cells {@code record} observes. Cells never seen before are captured now if their chunk
-     * is loaded. Cells above or below the world are ignored.
+     * is loaded.
      */
     public void observe(ObservationRecord record, LongCollection cells) {
         if (record.id < 0) {
@@ -106,13 +112,13 @@ public final class StructureOverlord {
         Long2ObjectOpenHashMap<LongArrayList> bySection = new Long2ObjectOpenHashMap<>();
         for (LongIterator it = cells.iterator(); it.hasNext();) {
             long cell = it.nextLong();
-            int y = CoordinatePacker.unpackY(cell);
-            if (y < 0 || y >= CellCapture.WORLD_HEIGHT || !record.cells.add(cell)) continue;
-            int x = CoordinatePacker.unpackX(cell), z = CoordinatePacker.unpackZ(cell);
+            if (!record.cells.add(cell)) continue;
+            int x = CoordinatePacker.unpackX(cell), y = CoordinatePacker.unpackY(cell),
+                    z = CoordinatePacker.unpackZ(cell);
             bySection.computeIfAbsent(sectionKey(x, y, z), k -> new LongArrayList()).add(cell);
         }
         for (Long2ObjectMap.Entry<LongArrayList> e : bySection.long2ObjectEntrySet()) {
-            ObservedSection section = sections.computeIfAbsent(e.getLongKey(), k -> new ObservedSection());
+            ObservedSection section = sections.computeIfAbsent(e.getLongKey(), this::addSection);
             int before = section.size();
             LongArrayList sectionCells = e.getValue();
             short[] local = new short[sectionCells.size()];
@@ -159,7 +165,7 @@ public final class StructureOverlord {
             for (int i = 0; i < local.length; i++) local[i] = localOf(sectionCells.getLong(i));
             Arrays.sort(local);
             int before = section.size();
-            if (section.remove(record.id, local)) sections.remove(e.getLongKey());
+            if (section.remove(record.id, local)) removeSection(e.getLongKey());
             observedCells -= before - section.size();
         }
     }
@@ -253,7 +259,7 @@ public final class StructureOverlord {
             ObservedSection section = sections.get(key);
             if (section == null) continue;
             int before = section.size();
-            if (section.remove(record.id, null)) sections.remove(key);
+            if (section.remove(record.id, null)) removeSection(key);
             observedCells -= before - section.size();
         }
         records.remove(record.id);
@@ -307,9 +313,10 @@ public final class StructureOverlord {
      * notifications. Queues the records watching the chunk to be told of its load.
      */
     public void onChunkLoaded(int cx, int cz) {
-        for (int cy = 0; cy < CellCapture.WORLD_HEIGHT >> 4; cy++)
-            markSection(CoordinatePacker.pack(cx, cy, cz), pending);
         long chunk = ChunkCoordIntPair.chunkXZ2Int(cx, cz);
+        IntOpenHashSet observed = chunkSections.get(chunk);
+        if (observed != null)
+            for (IntIterator it = observed.iterator(); it.hasNext();) onSectionLoaded(cx, it.nextInt(), cz);
         ReferenceOpenHashSet<ObservationRecord> watchers = chunkWatchers.remove(chunk);
         if (watchers == null) return;
         for (ObservationRecord record : watchers) {
@@ -323,17 +330,45 @@ public final class StructureOverlord {
      * Differences are reported in the next pass.
      */
     public void onChunkUnloading(int cx, int cz) {
-        for (int cy = 0; cy < CellCapture.WORLD_HEIGHT >> 4; cy++) {
-            ObservedSection section = sections.get(CoordinatePacker.pack(cx, cy, cz));
-            if (section == null) continue;
-            for (int i = 0; i < section.size(); i++) {
-                long cell = cellOf(cx, cy, cz, section.localAt(i));
-                if (read(cell) && section.differs(i, scratch)) {
-                    section.store(i, scratch, ++sequence, currentTick);
-                    changedAtUnload.add(cell);
-                }
+        IntOpenHashSet observed = chunkSections.get(ChunkCoordIntPair.chunkXZ2Int(cx, cz));
+        if (observed != null)
+            for (IntIterator it = observed.iterator(); it.hasNext();) onSectionUnloading(cx, it.nextInt(), cz);
+    }
+
+    /**
+     * Marks every observed cell of the section {@code cx cy cz} pending.
+     */
+    private void onSectionLoaded(int cx, int cy, int cz) {
+        markSection(CoordinatePacker.pack(cx, cy, cz), pending);
+    }
+
+    /**
+     * Captures every observed cell of the section {@code cx cy cz}. The section must still be loaded.
+     */
+    private void onSectionUnloading(int cx, int cy, int cz) {
+        ObservedSection section = sections.get(CoordinatePacker.pack(cx, cy, cz));
+        if (section == null) return;
+        for (int i = 0; i < section.size(); i++) {
+            long cell = cellOf(cx, cy, cz, section.localAt(i));
+            if (read(cell) && section.differs(i, scratch)) {
+                section.store(i, scratch, ++sequence, currentTick);
+                changedAtUnload.add(cell);
             }
         }
+    }
+
+    private ObservedSection addSection(long key) {
+        long chunk = ChunkCoordIntPair.chunkXZ2Int(CoordinatePacker.unpackX(key), CoordinatePacker.unpackZ(key));
+        chunkSections.computeIfAbsent(chunk, k -> new IntOpenHashSet()).add(CoordinatePacker.unpackY(key));
+        return new ObservedSection();
+    }
+
+    private void removeSection(long key) {
+        sections.remove(key);
+        long chunk = ChunkCoordIntPair.chunkXZ2Int(CoordinatePacker.unpackX(key), CoordinatePacker.unpackZ(key));
+        IntOpenHashSet observed = chunkSections.get(chunk);
+        if (observed != null && observed.remove(CoordinatePacker.unpackY(key)) && observed.isEmpty())
+            chunkSections.remove(chunk);
     }
 
     /**
