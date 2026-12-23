@@ -1,5 +1,6 @@
 package com.gtnewhorizon.structurelib.preview;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -7,6 +8,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -21,7 +23,10 @@ import cpw.mods.fml.relauncher.SideOnly;
 /**
  * An {@link IItemSource} that holds an unlimited amount of every item, for building previews.
  * <p>
- * Items come from NEI's item list when NEI is loaded, otherwise from every item's creative sub items.
+ * Items come from NEI's item list when NEI is loaded, otherwise from every item's creative sub items. A take hands out
+ * the first listed item its predicate accepts, but tries the items this source handed out last before the list, as a
+ * build asks for the same few items many times and a full pack lists tens of thousands. Each build uses a new source,
+ * so its choices do not depend on earlier builds.
  */
 @SideOnly(Side.CLIENT)
 public final class CreativeItemSource implements IItemSource {
@@ -30,17 +35,33 @@ public final class CreativeItemSource implements IItemSource {
 
     private static final boolean NEI = Loader.isModLoaded("NotEnoughItems");
 
-    private List<ItemStack> registryItems;
+    private static final int RECENT_ITEMS = 16;
 
-    private CreativeItemSource() {}
+    private static List<ItemStack> registryItems;
+
+    private final ArrayDeque<ItemStack> recent = new ArrayDeque<>();
+
+    CreativeItemSource() {}
 
     @Nonnull
     @Override
     public Map<ItemStack, Integer> take(Predicate<ItemStack> predicate, boolean simulate, int count) {
-        for (ItemStack stack : items()) {
-            if (predicate.test(stack)) return Collections.singletonMap(stack.copy(), count);
+        ItemStack found = find(predicate);
+        return found == null ? Collections.emptyMap() : Collections.singletonMap(found.copy(), count);
+    }
+
+    @Nullable
+    private ItemStack find(Predicate<ItemStack> predicate) {
+        for (ItemStack stack : recent) {
+            if (predicate.test(stack)) return stack;
         }
-        return Collections.emptyMap();
+        for (ItemStack stack : items()) {
+            if (!predicate.test(stack)) continue;
+            if (recent.size() == RECENT_ITEMS) recent.removeLast();
+            recent.addFirst(stack);
+            return stack;
+        }
+        return null;
     }
 
     /**
@@ -64,7 +85,7 @@ public final class CreativeItemSource implements IItemSource {
         return true;
     }
 
-    private List<ItemStack> items() {
+    private static List<ItemStack> items() {
         if (NEI && ItemList.loadFinished) return ItemList.items;
         if (registryItems == null) registryItems = registryItems();
         return registryItems;

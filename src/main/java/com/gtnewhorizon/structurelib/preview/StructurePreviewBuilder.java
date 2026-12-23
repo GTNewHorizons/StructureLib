@@ -34,10 +34,10 @@ import cpw.mods.fml.relauncher.SideOnly;
  * Builds a controller's structure in the {@link StructurePreviewWorld} and copies the result into a
  * {@link StructureSnapshot}.
  * <p>
- * Survival construction runs with a {@link CreativeItemSource} until it reports the structure done or places nothing,
- * up to a round limit, so the preview shows the blocks survival building would choose. A controller without survival
- * construction, or one that reports it unsupported, is built with creative construction. A hint walk over the result
- * then records the icon hints of cells left as air. Use from the client thread only.
+ * Survival construction runs with a new {@link CreativeItemSource} until it reports the structure done or places
+ * nothing, up to a round limit, so the preview shows the blocks survival building would choose. A controller without
+ * survival construction, or one that reports it unsupported, is built with creative construction. A hint walk over the
+ * result then records the icon hints of cells left as air. Use from the client thread only.
  */
 @SideOnly(Side.CLIENT)
 public final class StructurePreviewBuilder {
@@ -84,6 +84,7 @@ public final class StructurePreviewBuilder {
         StructurePreviewWorld world = StructurePreviewWorld.acquire();
         try {
             PreviewPlayer player = world.player();
+            CreativeItemSource items = new CreativeItemSource();
             player.standInFrontOf(ORIGIN_X, ORIGIN_Y, ORIGIN_Z, settings.facing().getDirection());
             TileEntity tile = source
                     .placeController(world, player, ORIGIN_X, ORIGIN_Y, ORIGIN_Z, controller, settings.facing());
@@ -95,7 +96,7 @@ public final class StructurePreviewBuilder {
             ItemStack trigger = settings.createTrigger();
             try {
                 source.beforeBuild(tile, trigger);
-                recorder.record(() -> outcome[0] = construct(source, tile, constructable, trigger, player));
+                recorder.record(() -> outcome[0] = construct(source, tile, constructable, trigger, player, items));
                 collectIconHints(constructable, trigger, controller);
             } finally {
                 source.afterBuild(tile, trigger);
@@ -104,7 +105,7 @@ public final class StructurePreviewBuilder {
             if (scanSink != null) scanSink.accept(
                     TierScan.scan(
                             world,
-                            AutoPlaceEnvironment.fromLegacy(CreativeItemSource.INSTANCE, player, chat -> {}),
+                            AutoPlaceEnvironment.fromLegacy(items, player, chat -> {}),
                             new ItemStack(StructureLibAPI.getDefaultHologramItem()),
                             recorder.visits(),
                             declaredChannels(constructable)));
@@ -129,9 +130,9 @@ public final class StructurePreviewBuilder {
     }
 
     private static StructureSnapshot.Outcome construct(IStructurePreviewSource source, TileEntity tile,
-            IConstructable constructable, ItemStack trigger, PreviewPlayer player) {
+            IConstructable constructable, ItemStack trigger, PreviewPlayer player, CreativeItemSource items) {
         if (constructable instanceof ISurvivalConstructable survival) {
-            ISurvivalBuildEnvironment env = ISurvivalBuildEnvironment.create(CreativeItemSource.INSTANCE, player);
+            ISurvivalBuildEnvironment env = ISurvivalBuildEnvironment.create(items, player);
             int limit = ConfigurationHandler.INSTANCE.getPreviewRoundLimit();
             int round = 0;
             for (; round < limit; round++) {
