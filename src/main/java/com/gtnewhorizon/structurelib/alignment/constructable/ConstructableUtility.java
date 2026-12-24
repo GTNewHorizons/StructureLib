@@ -2,6 +2,8 @@ package com.gtnewhorizon.structurelib.alignment.constructable;
 
 import java.util.WeakHashMap;
 
+import javax.annotation.Nullable;
+
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -15,8 +17,10 @@ import com.gtnewhorizon.structurelib.ConfigurationHandler;
 import com.gtnewhorizon.structurelib.StructureLib;
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
+import com.gtnewhorizon.structurelib.alignment.IAlignmentProvider;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.item.ItemDebugConstructableTrigger;
+import com.gtnewhorizon.structurelib.preview.HologramToggle;
 import com.gtnewhorizon.structurelib.structure.IItemSource;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 
@@ -42,7 +46,7 @@ public class ConstructableUtility {
             return aPlayer instanceof EntityPlayerMP;
         }
         if (aPlayer instanceof EntityPlayerMP) {
-            // not sneaking - client side will generate hologram. nothing to do on server side
+            // not sneaking - client side toggles the hologram. nothing to do on server side
             if (!aPlayer.isSneaking()) return true;
 
             long timePast = System.currentTimeMillis() - getLastUseMilis(aPlayer);
@@ -57,18 +61,9 @@ public class ConstructableUtility {
             return false;
         }
 
-        IConstructable constructable = null;
-        if (tTileEntity instanceof IConstructableProvider)
-            constructable = ((IConstructableProvider) tTileEntity).getConstructable();
-        else if (tTileEntity instanceof IConstructable) {
-            constructable = (IConstructable) tTileEntity;
-        } else if (IMultiblockInfoContainer.contains(tTileEntity.getClass())) {
-            ExtendedFacing facing = tTileEntity instanceof IAlignment ? ((IAlignment) tTileEntity).getExtendedFacing()
-                    : ExtendedFacing.of(ForgeDirection.getOrientation(aSide));
-            constructable = IMultiblockInfoContainer.<TileEntity>get(tTileEntity.getClass())
-                    .toConstructable(tTileEntity, facing);
-        }
-
+        IConstructable constructable = getConstructable(
+                tTileEntity,
+                ExtendedFacing.of(ForgeDirection.getOrientation(aSide)));
         if (constructable == null) return false;
 
         if (aPlayer instanceof EntityPlayerMP playerMP) {
@@ -92,13 +87,38 @@ public class ConstructableUtility {
             }
             return true;
         }
-        // client side
-        // particles and text
-        constructable.construct(aStack, true);
-        if (System.currentTimeMillis() - getLastUseMilis(aPlayer) >= 300)
-            StructureLib.addClientSideChatMessages(constructable.getStructureDescription(aStack));
+        if (aPlayer.isSneaking() || System.currentTimeMillis() - getLastUseMilis(aPlayer) < 300) return false;
         setLastUseMilis(aPlayer);
+        HologramToggle toggle = StructureLib.toggleHologram(tTileEntity, aSide, aStack);
+        if (toggle == HologramToggle.HIDDEN) return false;
+        if (toggle == HologramToggle.UNAVAILABLE) constructable.construct(aStack, true);
+        StructureLib.addClientSideChatMessages(constructable.getStructureDescription(aStack));
         return false;
+    }
+
+    /**
+     * The {@link IConstructable} that builds the structure of {@code tile}, or null if it has none.
+     *
+     * @param facing the facing given to an {@link IMultiblockInfoContainer} when {@code tile} has no alignment
+     */
+    public static IConstructable getConstructable(TileEntity tile, ExtendedFacing facing) {
+        if (tile instanceof IConstructableProvider provider) return provider.getConstructable();
+        if (tile instanceof IConstructable constructable) return constructable;
+        if (IMultiblockInfoContainer.contains(tile.getClass())) {
+            IAlignment alignment = alignmentOf(tile);
+            if (alignment != null) facing = alignment.getExtendedFacing();
+            return IMultiblockInfoContainer.<TileEntity>get(tile.getClass()).toConstructable(tile, facing);
+        }
+        return null;
+    }
+
+    /**
+     * The alignment of {@code tile}, or null if it has none.
+     */
+    @Nullable
+    public static IAlignment alignmentOf(TileEntity tile) {
+        if (tile instanceof IAlignmentProvider provider) return provider.getAlignment();
+        return tile instanceof IAlignment alignment ? alignment : null;
     }
 
     private static void setLastUseMilis(EntityPlayer aPlayer) {
