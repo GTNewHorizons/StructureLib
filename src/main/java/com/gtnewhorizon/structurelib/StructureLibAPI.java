@@ -2,6 +2,11 @@ package com.gtnewhorizon.structurelib;
 
 import static com.gtnewhorizon.structurelib.StructureLib.proxy;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import javax.annotation.Nullable;
+
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -16,6 +21,8 @@ import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.IAlignmentProvider;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.net.AlignmentMessage;
+import com.gtnewhorizon.structurelib.observer.ICaptureSignatureDecoder;
+import com.gtnewhorizon.structurelib.observer.IStructureCaptureSource;
 import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 
@@ -26,6 +33,8 @@ import cpw.mods.fml.common.network.NetworkRegistry;
  * possible.
  */
 public class StructureLibAPI {
+
+    private static final Map<String, ICaptureSignatureDecoder> CAPTURE_DECODERS = new ConcurrentHashMap<>();
 
     public static final String MOD_ID = "structurelib";
     public static final int HINT_BLOCK_META_GENERIC_0 = 0;
@@ -94,6 +103,22 @@ public class StructureLibAPI {
      */
     public static boolean isInstrumentEnabled() {
         return instrument.get() != null;
+    }
+
+    /**
+     * Registers how to compute the capture signature of tile entities saved with the id {@code tileEntityId} from their
+     * NBT, for tile entities that implement {@link IStructureCaptureSource}.
+     */
+    public static void registerCaptureDecoder(String tileEntityId, ICaptureSignatureDecoder decoder) {
+        CAPTURE_DECODERS.put(tileEntityId, decoder);
+    }
+
+    /**
+     * The decoder registered for {@code tileEntityId}, or null if there is none.
+     */
+    @Nullable
+    public static ICaptureSignatureDecoder getCaptureDecoder(String tileEntityId) {
+        return CAPTURE_DECODERS.get(tileEntityId);
     }
 
     /**

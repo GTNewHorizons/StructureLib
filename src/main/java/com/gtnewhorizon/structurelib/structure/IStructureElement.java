@@ -35,6 +35,15 @@ public interface IStructureElement<T> {
     boolean check(T t, World world, int x, int y, int z);
 
     /**
+     * A matcher classifying captured cells the way {@link #check} judges the world, or null if this element has none.
+     * The structure observer requests a new check on every change to a cell visited by an element without a matcher.
+     */
+    @Nullable
+    default ICellMatcher matcher() {
+        return null;
+    }
+
+    /**
      * Returns the channels used by this element.
      *
      * @return lower-case channel identifiers

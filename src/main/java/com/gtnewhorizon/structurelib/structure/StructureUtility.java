@@ -56,6 +56,7 @@ import com.gtnewhorizon.structurelib.StructureLib;
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.gtnewhorizon.structurelib.observer.ObservationRecorder;
 import com.gtnewhorizon.structurelib.structure.IStructureElement.PlaceResult;
 import com.gtnewhorizon.structurelib.structure.adders.IBlockAdder;
 import com.gtnewhorizon.structurelib.structure.adders.ITileAdder;
@@ -163,6 +164,11 @@ public class StructureUtility {
         }
 
         @Override
+        public ICellMatcher matcher() {
+            return CellMatchers.AIR;
+        }
+
+        @Override
         public boolean couldBeValid(Object t, World world, int x, int y, int z, ItemStack trigger) {
             return check(t, world, x, y, z);
         }
@@ -196,6 +202,11 @@ public class StructureUtility {
         @Override
         public boolean check(Object t, World world, int x, int y, int z) {
             return !world.isAirBlock(x, y, z);
+        }
+
+        @Override
+        public ICellMatcher matcher() {
+            return CellMatchers.NOT_AIR;
         }
 
         @Override
@@ -1480,6 +1491,13 @@ public class StructureUtility {
         } else {
             return new IStructureElement<T>() {
 
+                private final ICellMatcher matcher = CellMatchers.ofBlock(block, meta);
+
+                @Override
+                public ICellMatcher matcher() {
+                    return matcher;
+                }
+
                 @Override
                 public PlaceResult survivalPlaceBlock(T t, World world, int x, int y, int z, ItemStack trigger,
                         AutoPlaceEnvironment env) {
@@ -1616,6 +1634,13 @@ public class StructureUtility {
             };
         } else {
             return new IStructureElement<T>() {
+
+                private final ICellMatcher matcher = CellMatchers.ofBlockAnyMeta(block);
+
+                @Override
+                public ICellMatcher matcher() {
+                    return matcher;
+                }
 
                 @Override
                 public boolean check(T t, World world, int x, int y, int z) {
@@ -2148,7 +2173,36 @@ public class StructureUtility {
                 throw new IllegalArgumentException();
             }
         }
-        return () -> elementChain;
+        return new IStructureElementChain<T>() {
+
+            private ICellMatcher matcher;
+            private boolean settled;
+
+            @Override
+            public IStructureElement<T>[] fallbacks() {
+                return elementChain;
+            }
+
+            /**
+             * The alternatives' matchers chained. Lazy alternatives, and chains holding them, have no matcher until
+             * resolved, so the result is recomputed until it is found or no alternative can still gain one.
+             */
+            @Override
+            public ICellMatcher matcher() {
+                if (!settled) {
+                    ICellMatcher[] alternatives = new ICellMatcher[elementChain.length];
+                    boolean canChange = false;
+                    for (int i = 0; i < elementChain.length; i++) {
+                        alternatives[i] = elementChain[i].matcher();
+                        canChange |= alternatives[i] == null && (elementChain[i] instanceof LazyStructureElement
+                                || elementChain[i] instanceof IStructureElementChain);
+                    }
+                    matcher = CellMatchers.chain(alternatives);
+                    settled = matcher != null || !canChange;
+                }
+                return matcher;
+            }
+        };
     }
 
     /**
@@ -3380,6 +3434,8 @@ public class StructureUtility {
 
         int[] abc = new int[] { basePositionA, basePositionB, basePositionC };
         int[] xyz = new int[3];
+        boolean instrument = StructureLibAPI.isInstrumentEnabled();
+        ObservationRecorder recorder = ObservationRecorder.current();
 
         for (IStructureElement<T> element : elements) {
             if (element.isNavigating()) {
@@ -3402,7 +3458,7 @@ public class StructureUtility {
                         Arrays.toString(abc));
 
                 if (world.blockExists(xyz[0], xyz[1], xyz[2])) {
-                    if (StructureLibAPI.isInstrumentEnabled()) {
+                    if (instrument) {
                         StructureElementVisitedEvent.fireEvent(
                                 world,
                                 xyz[0],
@@ -3414,6 +3470,7 @@ public class StructureUtility {
                                 element,
                                 context);
                     }
+                    if (recorder != null) recorder.visit(world, element, xyz[0], xyz[1], xyz[2]);
                     if (!predicate.visit(element, world, xyz[0], xyz[1], xyz[2], abc[0], abc[1], abc[2])) {
                         if (StructureLibAPI.isDebugEnabled()) {
                             StructureLib.LOGGER.info(
@@ -3438,7 +3495,19 @@ public class StructureUtility {
                                 Arrays.toString(xyz),
                                 Arrays.toString(abc));
                     }
-                    if (!predicate.blockNotLoaded(element, world, xyz[0], xyz[1], xyz[2], abc[0], abc[1], abc[2]))
+                    Boolean unloaded = recorder == null ? null
+                            : recorder.visitUnloaded(world, element, xyz[0], xyz[1], xyz[2]);
+                    if (unloaded == null
+                            ? !predicate.blockNotLoaded(element, world, xyz[0], xyz[1], xyz[2], abc[0], abc[1], abc[2])
+                            : !unloaded && !predicate.unloadedCellChanged(
+                                    element,
+                                    world,
+                                    xyz[0],
+                                    xyz[1],
+                                    xyz[2],
+                                    abc[0],
+                                    abc[1],
+                                    abc[2]))
                         return false;
                 }
                 abc[0] += 1;

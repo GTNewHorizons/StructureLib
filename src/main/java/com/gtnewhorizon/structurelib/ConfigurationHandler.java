@@ -37,6 +37,12 @@ public enum ConfigurationHandler {
     private int previewCacheEntries;
     private int previewCacheMegabytes;
     private float previewMeshBudgetMillis;
+    private int observerGraceTicks;
+    private int observerUnformedDelayTicks;
+    private int observerUnformedCapTicks;
+    private float observerCheckBudgetMillis;
+    private int observerAuditCycleSeconds;
+    private float observerAuditCapMillis;
     private Map<String, Pair<List<String>, List<String>>> registryOrders;
 
     ConfigurationHandler() {
@@ -106,6 +112,50 @@ public enum ConfigurationHandler {
                         + "As expected, server side settings will overrides client settings.\n"
                         + "Note this relates to the wall clock, not in game ticks.\n"
                         + "Value smaller than default is likely to be perceived as no minimal interval whatsoever.");
+
+        observerGraceTicks = config.getInt(
+                "graceTicks",
+                "common.observer",
+                50,
+                1,
+                1200,
+                "Ticks from the first change to a formed structure until it is checked again. It keeps running meanwhile.");
+        observerUnformedDelayTicks = config.getInt(
+                "unformedDelayTicks",
+                "common.observer",
+                10,
+                1,
+                200,
+                "Ticks from the latest change to an unformed structure until it is checked.");
+        observerUnformedCapTicks = config.getInt(
+                "unformedCapTicks",
+                "common.observer",
+                50,
+                1,
+                1200,
+                "The most ticks from the first change to an unformed structure until it is checked.");
+        observerCheckBudgetMillis = config.getFloat(
+                "checkBudget",
+                "common.observer",
+                5f,
+                0f,
+                50f,
+                "Milliseconds per tick for structure checks. At least one check runs per tick.");
+
+        observerAuditCycleSeconds = config.getInt(
+                "auditCycleSeconds",
+                "common.observer",
+                60,
+                1,
+                3600,
+                "Seconds in which the block audit reads every observed block once, to find changes no notification reported.");
+        observerAuditCapMillis = config.getFloat(
+                "auditCap",
+                "common.observer",
+                0.5f,
+                0f,
+                10f,
+                "Milliseconds per tick the block audit may spend, across all dimensions.");
 
         previewRoundLimit = config.getInt(
                 "roundLimit",
@@ -233,4 +283,27 @@ public enum ConfigurationHandler {
         return config;
     }
 
+    public int getObserverGraceTicks() {
+        return observerGraceTicks;
+    }
+
+    public int getObserverUnformedDelayTicks() {
+        return observerUnformedDelayTicks;
+    }
+
+    public int getObserverUnformedCapTicks() {
+        return observerUnformedCapTicks;
+    }
+
+    public float getObserverCheckBudgetMillis() {
+        return observerCheckBudgetMillis;
+    }
+
+    public int getObserverAuditCycleSeconds() {
+        return observerAuditCycleSeconds;
+    }
+
+    public float getObserverAuditCapMillis() {
+        return observerAuditCapMillis;
+    }
 }

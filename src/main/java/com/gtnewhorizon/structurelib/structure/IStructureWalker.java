@@ -28,6 +28,16 @@ public interface IStructureWalker<T> {
         return false;
     }
 
+    /**
+     * Called in place of {@link #blockNotLoaded} for a cell in an unloaded chunk that the structure observer cannot
+     * count as matching: one that has changed since the structure last passed its check, or was never captured.
+     * Returning false stops the iteration.
+     */
+    default boolean unloadedCellChanged(IStructureElement<T> element, World world, int x, int y, int z, int a, int b,
+            int c) {
+        return blockNotLoaded(element, world, x, y, z, a, b, c);
+    }
+
     static <T> IStructureWalker<T> ignoreBlockUnloaded(IStructureWalker<T> walker) {
         return new IStructureWalker<T>() {
 
@@ -56,6 +66,12 @@ public interface IStructureWalker<T> {
             public boolean blockNotLoaded(IStructureElement<T> element, World world, int x, int y, int z, int a, int b,
                     int c) {
                 return true;
+            }
+
+            @Override
+            public boolean unloadedCellChanged(IStructureElement<T> element, World world, int x, int y, int z, int a,
+                    int b, int c) {
+                return walker.unloadedCellChanged(element, world, x, y, z, a, b, c);
             }
         };
     }
