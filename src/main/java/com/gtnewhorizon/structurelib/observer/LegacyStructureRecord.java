@@ -23,15 +23,16 @@ import it.unimi.dsi.fastutil.longs.LongList;
  * <p>
  * Each check runs under an {@link ObservationRecorder}, and the record then observes exactly the cells read by the
  * check. A change to one of them requests a new check, unless the cell holds no tile entity and every element that
- * visited it has a matcher that keeps its key there. A formed structure keeps running until its check, which falls due
- * a grace period after the first change. An unformed structure is checked a short delay after the latest change, capped
- * from the first change. The {@link StructureCoordinator} runs due checks through the controller.
+ * visited it has a matcher that keeps its key there. A change to a cell read outside a structure walk always requests a
+ * check. A formed structure keeps running until its check, which falls due a grace period after the first change. An
+ * unformed structure is checked a short delay after the latest change, capped from the first change. The
+ * {@link StructureCoordinator} runs due checks through the controller.
  * <p>
- * Once a check has passed, the walk passes over a recorded cell in an unloaded chunk if its stored capture has not
- * changed since, and otherwise leaves it to
- * {@link com.gtnewhorizon.structurelib.structure.IStructureWalker#unloadedCellChanged}. The element does not run for
- * such a cell, so its side effects, such as adding a hatch, are missing. The check is requested again when one of those
- * chunks loads. Before any check has passed, unloaded cells are left to the walker.
+ * After a passing check, a recorded cell in an unloaded chunk counts as matching if its stored capture is unchanged,
+ * and goes to {@link com.gtnewhorizon.structurelib.structure.IStructureWalker#unloadedCellChanged} otherwise. The
+ * element does not run for a cell that counts as matching, so its side effects, such as adding a hatch, are missing.
+ * The check is requested again when one of those chunks loads. If the last check failed, unloaded cells are left to the
+ * walker.
  */
 public final class LegacyStructureRecord extends ObservationRecord {
 
@@ -55,8 +56,8 @@ public final class LegacyStructureRecord extends ObservationRecord {
     private boolean checking, requestedWhileChecking;
 
     /**
-     * The elements that visited one cell in the last check, when more than one did, with their keys there. Keys are
-     * null if any element has no key.
+     * Holds the several elements that visited one cell, and the key each one's matcher gave there. Keys are null if any
+     * element has no key.
      */
     @Desugar
     private record SharedCell(IStructureElement<?>[] elements, @Nullable int[] keys) {}
@@ -274,7 +275,8 @@ public final class LegacyStructureRecord extends ObservationRecord {
     }
 
     /**
-     * Whether {@code element} gives the stored capture in {@link #scratch} the key {@code key}.
+     * Whether {@code element} still matches the cell loaded in {@link #scratch} with {@code key}, its key from the last
+     * check. False if that key is {@link #OPAQUE}.
      */
     private boolean keeps(IStructureElement<?> element, int key) {
         if (key == OPAQUE) return false;

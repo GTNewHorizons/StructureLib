@@ -30,7 +30,7 @@ public final class StructureCoordinator {
      * @param graceTicks         ticks from the first change to the check of a formed structure
      * @param unformedDelayTicks ticks from the latest change to the check of an unformed structure
      * @param unformedCapTicks   the most ticks from the first change to the check of an unformed structure
-     * @param budgetNanos        time per tick for checks, past the first
+     * @param budgetNanos        time per tick for checks. The first due check always runs.
      */
     StructureCoordinator(int graceTicks, int unformedDelayTicks, int unformedCapTicks, long budgetNanos) {
         this.graceTicks = graceTicks;

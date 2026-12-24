@@ -24,12 +24,13 @@ import it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
 /**
- * Observes the cells structures in one world depend on, and tells the records observing them when they change.
+ * Watches the cells that structures in one world depend on, and tells the records observing them when they change.
  * <p>
  * Cells are indexed by section ({@link #sectionKey}), each keeping its last capture. A change notification only marks
  * an observed cell pending. At the end of the server tick, {@link #runPass} captures each pending cell once and tells
  * each record which of its cells changed. Notifications from other threads, and those made during a pass, including
- * from the records' callbacks, join the next pass.
+ * from the records' callbacks, join the next pass. Loading a chunk marks all of its observed cells pending, since a
+ * chunk read from disk sets its blocks without notifications.
  * <p>
  * Created per observed world by {@link StructureOverlords}. Apart from the notification methods, use only from the
  * thread that created it, the server thread.
@@ -185,8 +186,8 @@ public final class StructureOverlord {
 
     /**
      * The sequence number of the stored capture of {@code cell}, or a negative number if it is not observed or was
-     * never captured. Every stored capture gets the next number, so a capture with a number no higher than
-     * {@link #sequence()} at some moment has not changed since.
+     * never captured. Every stored capture gets the next number, so a number higher than an earlier {@link #sequence()}
+     * means the cell has changed since then.
      */
     public long sequenceOf(long cell) {
         ObservedSection section = sectionOf(cell);
@@ -309,8 +310,8 @@ public final class StructureOverlord {
     }
 
     /**
-     * Marks every observed cell of the chunk {@code cx cz} pending, as a chunk read from disk sets its blocks without
-     * notifications. Queues the records watching the chunk to be told of its load.
+     * Marks every observed cell of the chunk {@code cx cz} pending, and queues the records watching the chunk to be
+     * told of its load.
      */
     public void onChunkLoaded(int cx, int cz) {
         long chunk = ChunkCoordIntPair.chunkXZ2Int(cx, cz);
