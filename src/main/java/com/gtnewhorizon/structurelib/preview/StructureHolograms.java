@@ -78,7 +78,7 @@ public final class StructureHolograms {
 
     private static final double PROJECT_REACH = 10;
     /**
-     * The front of a projected controller, facing a player who looks south, west, north and east.
+     * The front of a projected controller, facing a player who looks south, west, north, and east.
      */
     private static final ForgeDirection[] FRONT_FACING_PLAYER = { ForgeDirection.NORTH, ForgeDirection.EAST,
             ForgeDirection.SOUTH, ForgeDirection.WEST };
@@ -141,9 +141,9 @@ public final class StructureHolograms {
     }
 
     /**
-     * Shows the free hologram of the structure {@code controller} places, built with the projector {@code trigger},
-     * facing the player and standing on the block the player looks at. A free hologram of the same controller is
-     * replaced, or turned off if it already shows exactly this.
+     * Shows the free hologram of the structure of {@code controller}, built with the projector {@code trigger}, facing
+     * the player and standing on the block the player looks at. A free hologram of the same controller is replaced, or
+     * turned off if it already shows exactly this.
      */
     public static HologramToggle project(ItemStack controller, ItemStack trigger) {
         Minecraft mc = Minecraft.getMinecraft();

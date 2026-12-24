@@ -16,11 +16,9 @@ import cpw.mods.fml.relauncher.SideOnly;
  * Finds the tiers and channel values that change a controller's structure, and the items placed in that structure, one
  * build per {@link #step}, so the work can be spread across ticks.
  * <p>
- * The structure is built at the default settings and its elements are scanned with {@link TierScan}. Since some
- * structures size themselves from the projector's stack size, it is also built at the largest stack. If that shape
- * differs, bisection finds the smallest stack size that reaches it, assuming the shape stays at its largest once it
- * gets there. The build at that size is scanned too, counting pieces that only larger structures have, with their items
- * placed at that size. The tier is the larger of the element tiers and that size. No snapshot built here is cached.
+ * The build at the default settings is scanned with {@link TierScan}. If a larger projector stack changes the shape,
+ * the build at the smallest stack size that gives the largest shape is scanned too, and the results are combined. The
+ * search for that size assumes the shape stays at its largest once it gets there.
  * <p>
  * Created by {@link StructurePreviews#startScan}, which keeps each finished result.
  */

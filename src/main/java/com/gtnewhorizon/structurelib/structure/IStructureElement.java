@@ -284,7 +284,7 @@ public interface IStructureElement<T> {
         SKIP,
         /**
          * The element cannot handle this position (occupied, missing resources, etc.). In the walker: stop iteration
-         * with error particles. In ofChain: try next alternative.
+         * with error hints. In ofChain: try next alternative.
          */
         REJECT,
         /**

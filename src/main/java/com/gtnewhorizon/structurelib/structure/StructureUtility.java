@@ -105,8 +105,8 @@ import cpw.mods.fml.common.registry.GameRegistry;
  * <li>{@link #withChannel(String, IStructureElement)}: switch channel using
  * {@link ChannelDataAccessor#withChannel(ItemStack, String)} when a trigger item is present.</li>
  * </ul>
- * <h3>Spawn hint particle</h3> Just spawn a hint. Do nothing otherwise. Useful when you want to override the hint
- * provided by another structure element, or as a fallback to a structure element that is check only.
+ * <h3>Spawn hint</h3> Just spawn a hint. Do nothing otherwise. Useful when you want to override the hint provided by
+ * another structure element, or as a fallback to a structure element that is check only.
  * <ul>
  * <li>{@link #ofHint(int)}, {@link #ofHintDeferred(Supplier)} and its overloads</li>
  * </ul>
@@ -717,8 +717,8 @@ public class StructureUtility {
      *                      empty or null. Cannot have null elements. First element denotes the most primitive tier.
      *                      Last element denotes the most advanced tier. If not all tiers are available at definition
      *                      construction time, use {@link #lazy(Supplier)} or its overloads to delay a bit. This list is
-     *                      only for hint particle spawning and survival build. The hint/autoplace code will choose 1st
-     *                      pair to spawn/place if trigger item has master channel data of 1, 2nd pair if 2, and so on.
+     *                      only for hint spawning and survival build. The hint/autoplace code will choose 1st pair to
+     *                      spawn/place if trigger item has master channel data of 1, 2nd pair if 2, and so on.
      * @param notSet        The value returned from {@code getter} when there were no tier info found in T yet. Cannot
      *                      be null.
      * @param getter        a function to retrieve the current tier from context object
@@ -1113,7 +1113,7 @@ public class StructureUtility {
     }
 
     /**
-     * Accept one (block, meta). Spawn hint particles using an alternative block and meta. Not very useful...
+     * Accept one (block, meta). Spawn hints using an alternative block and meta. Not very useful...
      */
     public static <T> IStructureElementNoPlacement<T> ofBlockHint(Block block, int meta, Block hintBlock,
             int hintMeta) {

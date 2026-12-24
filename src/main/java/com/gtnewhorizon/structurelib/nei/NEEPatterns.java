@@ -34,7 +34,7 @@ final class NEEPatterns {
     }
 
     /**
-     * The number of inputs the pattern terminal the NEI page {@code gui} was opened from holds, across its pages.
+     * The number of input slots, across all pages, of the pattern terminal that opened the NEI page {@code gui}.
      */
     static int inputSlots(GuiRecipe<?> gui) {
         ContainerPatternTerm container = (ContainerPatternTerm) gui.firstGui.inventorySlots;

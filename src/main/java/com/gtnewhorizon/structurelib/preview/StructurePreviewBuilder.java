@@ -37,7 +37,7 @@ import cpw.mods.fml.relauncher.SideOnly;
  * Survival construction runs with a new {@link CreativeItemSource} until it reports the structure done or places
  * nothing, up to a round limit, so the preview shows the blocks survival building would choose. A controller without
  * survival construction, or one that reports it unsupported, is built with creative construction. A hint walk over the
- * result then records the icon hints of cells left as air. Use from the client thread only.
+ * result then records its icon hints (see {@link StructurePreviewWorld#addIconHint}). Use from the client thread only.
  */
 @SideOnly(Side.CLIENT)
 public final class StructurePreviewBuilder {
@@ -47,8 +47,7 @@ public final class StructurePreviewBuilder {
     private StructurePreviewBuilder() {}
 
     /**
-     * Builds the structure of the controller {@code controller} places, or returns null if it places nothing that has a
-     * structure.
+     * Builds the structure of {@code controller}, or returns null if the item places nothing that has a structure.
      *
      * @throws IllegalStateException off the client thread, or while the client is not connected to a world
      */
@@ -65,8 +64,8 @@ public final class StructurePreviewBuilder {
     record Scanned(StructureSnapshot snapshot, TierScan.Result scan) {}
 
     /**
-     * Builds the structure of the controller {@code controller} places with {@code settings} and scans its elements
-     * with {@link TierScan}, or returns null if it places nothing that has a structure.
+     * Builds the structure of {@code controller} with {@code settings} and scans its elements with {@link TierScan}, or
+     * returns null if the item places nothing that has a structure.
      *
      * @throws IllegalStateException off the client thread, or while the client is not connected to a world
      */
@@ -149,7 +148,7 @@ public final class StructurePreviewBuilder {
     }
 
     /**
-     * Runs the hint walk over the built structure, recording the icon hints that elements leave in air cells.
+     * Runs the hint walk over the built structure, recording its icon hints.
      */
     private static void collectIconHints(IConstructable constructable, ItemStack trigger, ItemStack controller) {
         try {

@@ -54,15 +54,14 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
 /**
- * The structure shown in the NEI preview, drawn in a viewport with an orbit camera.
+ * The structure shown in the NEI preview, drawn in a viewport with an orbit camera, with controls for the shown layer,
+ * the tier, and each channel.
  * <p>
- * Sliders pick the shown layer, the tier, and each channel. Buttons project the structure as a free hologram, copy its
- * channels to the held projector, list its ingredients in place of the viewport, and, on a page opened from an AE2
- * pattern terminal with NotEnoughEnergistics loaded, send the ingredients to the terminal. NEI's catalyst column lists
- * the ingredients with their counts.
+ * Dragging with the left button orbits, dragging with the middle button pans, and scrolling zooms. Right-clicking a
+ * block lists the items its element accepts there.
  * <p>
- * Dragging with the left button orbits, dragging with the middle button pans, and scrolling zooms. Hovering a block
- * shows its tooltip, and right-clicking it lists the items its element accepts there.
+ * The button that fills an AE2 pattern terminal appears only on a page opened from one, with NotEnoughEnergistics
+ * loaded.
  */
 @SideOnly(Side.CLIENT)
 final class PreviewScene {

@@ -37,15 +37,11 @@ import it.unimi.dsi.fastutil.longs.LongSet;
  * A controller hologram sits on a real controller. A free hologram is projected with no controller placed. It shows
  * only the missing blocks, since judging a cell needs the controller's walk.
  * <p>
- * The snapshot is built in the controller's facing, so its local coordinates are offsets from the controller. A cell
- * that is air or replaceable in the client world where the snapshot has a block is a ghost and is meshed. A ghost whose
- * element hints with a {@link com.gtnewhorizon.structurelib.block.BlockHint}, such as a hatch cell's numbered hint
- * block, shows the hint block in place of the built block. A cell with a block that fails its element's
- * {@code couldBeValid} gets a highlight box. The first update walks the whole structure through the controller, and
- * later updates judge only the cells that changed. The client reads an unloaded chunk as air, so its cells start as
- * ghosts and are judged again when the chunk arrives.
+ * A missing block is drawn as a ghost: the snapshot's block, or the hint block of an element that hints with a
+ * {@link com.gtnewhorizon.structurelib.block.BlockHint}. Replaceable blocks count as missing, and so does every cell of
+ * an unloaded chunk until the chunk loads.
  * <p>
- * A hologram shows all its layers, a single layer, or a layer and those below it.
+ * The snapshot is built in the controller's facing, so its local coordinates are offsets from the controller.
  */
 @SideOnly(Side.CLIENT)
 final class StructureHologram {

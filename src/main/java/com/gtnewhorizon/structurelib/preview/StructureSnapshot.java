@@ -24,8 +24,8 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 /**
  * An immutable copy of a built structure, in coordinates relative to its controller.
  * <p>
- * Holds every block and meta, the NBT of every tile entity, the icon hints shown in air cells, and which structure
- * element visited each cell.
+ * Holds every block and meta, the NBT of every tile entity, the icon hints, and which structure element visited each
+ * cell.
  */
 public final class StructureSnapshot {
 
@@ -55,8 +55,9 @@ public final class StructureSnapshot {
     public record CellVisit(IStructureElement<?> element, @Nullable Object context, int a, int b, int c) {}
 
     /**
-     * An icon cube an element shows in an air cell instead of a block, with six icons in {@code ForgeDirection} order
-     * (null for no face) and an RGBA tint.
+     * The icon cube of an element's hint, with six icons in {@code ForgeDirection} order (null for no face) and an RGBA
+     * tint. The hinted cell is air, unless the icons are those of a
+     * {@link com.gtnewhorizon.structurelib.block.BlockHint}.
      */
     @Desugar
     public record IconHint(IIcon[] icons, short[] tint) {}

@@ -421,7 +421,7 @@ public final class StructureMesh {
 
     /**
      * Corners of the six faces of a cube, in {@code ForgeDirection} order and in the winding {@link RenderBlocks} uses:
-     * per vertex the x, y and z corner and the u and v side of the icon.
+     * per vertex the x, y, and z corner and the u and v side of the icon.
      */
     private static final int[][] CUBE_FACES = { { 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 1 },
             { 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1 },

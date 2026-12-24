@@ -97,8 +97,7 @@ public class StructureLibAPI {
     }
 
     /**
-     * Start a batch of hinting. All hints particles generated during one batch will be considered to belong to one
-     * hologram.
+     * Start a batch of hinting. All hints generated during one batch will be considered to belong to one hologram.
      * <p>
      * You don't need to call this unless your constructable tool didn't call
      * {@link com.gtnewhorizon.structurelib.alignment.constructable.ConstructableUtility#handle(ItemStack, EntityPlayer, World, int, int, int, int)}
@@ -108,8 +107,7 @@ public class StructureLibAPI {
     }
 
     /**
-     * End current batch of hinting. All hints particles generated during one batch will be considered to belong to one
-     * hologram.
+     * End current batch of hinting. All hints generated during one batch will be considered to belong to one hologram.
      * <p>
      * You don't need to call this unless your constructable tool didn't call
      * {@link com.gtnewhorizon.structurelib.alignment.constructable.ConstructableUtility#handle(ItemStack, EntityPlayer, World, int, int, int, int)}
@@ -119,7 +117,7 @@ public class StructureLibAPI {
     }
 
     /**
-     * Generate a new hint particle on client side at given location using given textures with a tint.
+     * Generate a new hint on client side at given location using given textures with a tint.
      *
      * @param w     World to spawn. Usually the client world.
      * @param x     x coord
@@ -134,7 +132,7 @@ public class StructureLibAPI {
     }
 
     /**
-     * Generate a new hint particle on client side at given location using textures from given block with a tint.
+     * Generate a new hint on client side at given location using textures from given block with a tint.
      *
      * @param w     World to spawn. Usually the client world.
      * @param x     x coord
@@ -150,7 +148,7 @@ public class StructureLibAPI {
     }
 
     /**
-     * Generate a new hint particle on client side at given location using given textures.
+     * Generate a new hint on client side at given location using given textures.
      *
      * @param w     World to spawn. Usually the client world.
      * @param x     x coord
@@ -163,7 +161,7 @@ public class StructureLibAPI {
     }
 
     /**
-     * Generate a new hint particle on client side at given location using textures from given block.
+     * Generate a new hint on client side at given location using textures from given block.
      *
      * @param w     World to spawn. Usually the client world.
      * @param x     x coord
@@ -177,10 +175,10 @@ public class StructureLibAPI {
     }
 
     /**
-     * Update the tint of given hint particle. Do nothing if particle not found.
+     * Mark given hint as an error, which tints it and shows it through blocks. Do nothing if hint not found.
      * <p>
      * Can be called on either client side or server side. Server side will schedule a network message to update it for
-     * this player only. Will do nothing if no hint particle is found at given location.
+     * this player only. Will do nothing if no hint is found at given location.
      *
      * @return false if nothing updated. true if updated or update instruction sent.
      */
@@ -189,7 +187,7 @@ public class StructureLibAPI {
     }
 
     /**
-     * Update the tint of given hint particle. Do nothing if particle not found.
+     * Update the tint of given hint. Do nothing if hint not found.
      *
      * @return false if nothing updated. true if updated.
      */

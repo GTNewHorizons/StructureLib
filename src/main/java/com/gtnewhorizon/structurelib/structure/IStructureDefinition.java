@@ -151,7 +151,7 @@ public interface IStructureDefinition<T> {
     }
 
     /**
-     * Spawn hint particles. Should not be called on server side.
+     * Spawn hints. Should not be called on server side.
      *
      * @param object         context object. usually multiblock controller.
      * @param piece          the structure piece's string identifier.

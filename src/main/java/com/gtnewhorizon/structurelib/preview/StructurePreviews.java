@@ -41,7 +41,8 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
  * time budget. A mesh draws in the caller's current GL transform. {@link #query} reads a snapshot through a world, and
  * {@link #getTiers} finds the tiers and channel values that change a structure. Controllers that are not block items,
  * or that need more than placing their block, register an {@link IStructurePreviewSource} with {@link #registerSource}.
- * Use from the client thread only.
+ * Use from the client thread only, while the client is connected to a world. Methods that build or read a structure
+ * throw {@link IllegalStateException} otherwise.
  */
 @SideOnly(Side.CLIENT)
 public final class StructurePreviews {
@@ -83,8 +84,6 @@ public final class StructurePreviews {
     /**
      * The snapshot of {@code controller}'s structure built with {@code settings}, from the cache or built now, or null
      * if the controller has no structure or its build failed.
-     *
-     * @throws IllegalStateException off the client thread, or while the client is not connected to a world
      */
     @Nullable
     public static StructureSnapshot getSnapshot(ItemStack controller, PreviewSettings settings) {
@@ -110,10 +109,8 @@ public final class StructurePreviews {
     }
 
     /**
-     * The tiers and channel values that change the structure {@code controller} places, found once per controller with
-     * a {@link StructureScan}, or null if it has no structure or its build failed.
-     *
-     * @throws IllegalStateException off the client thread, or while the client is not connected to a world
+     * The tiers and channel values that change the structure of {@code controller}, found once per controller with a
+     * {@link StructureScan}, or null if it has no structure or its build failed.
      */
     @Nullable
     public static PreviewTiers getTiers(ItemStack controller) {
@@ -123,8 +120,8 @@ public final class StructurePreviews {
     }
 
     /**
-     * The scan of the structure {@code controller} places: already done if the controller was scanned before, and
-     * otherwise a new scan whose result is kept once it finishes.
+     * The scan of the structure of {@code controller}: already done if the controller was scanned before, and otherwise
+     * a new scan whose result is kept once it finishes.
      */
     public static StructureScan startScan(ItemStack controller) {
         IStructurePreviewSource source = getSource(controller);
@@ -170,8 +167,7 @@ public final class StructurePreviews {
      * asked for and dropped afterwards. The query cannot build a preview or run another query, since either replaces
      * the preview world's contents.
      *
-     * @throws IllegalStateException off the client thread, while the client is not connected to a world, or if the
-     *                               query builds a preview or runs another query
+     * @throws IllegalStateException if the query builds a preview or runs another query
      */
     public static <T> T query(StructureSnapshot snapshot, SnapshotQuery<T> query) {
         StructurePreviewBuilder.checkCanBuild();
@@ -196,8 +192,6 @@ public final class StructurePreviews {
     /**
      * The items accepted by the element of the structure-local cell {@code x y z} of {@code snapshot} when built with
      * {@code trigger}, or an empty list if the cell has no element or the element cannot list them.
-     *
-     * @throws IllegalStateException off the client thread, or while the client is not connected to a world
      */
     @SuppressWarnings("unchecked")
     public static List<ItemStack> candidates(StructureSnapshot snapshot, int x, int y, int z, ItemStack trigger) {
