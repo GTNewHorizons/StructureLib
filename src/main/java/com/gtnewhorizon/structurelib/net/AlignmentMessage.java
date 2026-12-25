@@ -3,7 +3,6 @@ package com.gtnewhorizon.structurelib.net;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
-import net.minecraftforge.common.DimensionManager;
 
 import com.gtnewhorizon.structurelib.StructureLib;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
@@ -124,8 +123,9 @@ public abstract class AlignmentMessage implements IMessage {
 
         @Override
         public AlignmentData onMessage(AlignmentQuery pMessage, MessageContext pCtx) {
-            World world = DimensionManager.getWorld(pMessage.mPosD);
-            if (world != null) {
+            World world = pCtx.getServerHandler().playerEntity.worldObj;
+            if (world.provider.dimensionId == pMessage.mPosD
+                    && world.blockExists(pMessage.mPosX, pMessage.mPosY, pMessage.mPosZ)) {
                 TileEntity te = world.getTileEntity(pMessage.mPosX, pMessage.mPosY, pMessage.mPosZ);
                 if (te instanceof IAlignmentProvider) {
                     IAlignment alignment = ((IAlignmentProvider) te).getAlignment();
