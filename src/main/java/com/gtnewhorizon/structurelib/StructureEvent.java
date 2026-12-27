@@ -43,6 +43,7 @@ public abstract class StructureEvent extends Event {
         private final int x, y, z;
         private final int a, b, c;
         private final IStructureElement<?> element;
+        private final Object context;
 
         /**
          * Fire this event on {@link MinecraftForge#EVENT_BUS} by populating it with given arguments. Do nothing if
@@ -53,9 +54,19 @@ public abstract class StructureEvent extends Event {
          */
         public static void fireEvent(World world, int x, int y, int z, int a, int b, int c,
                 IStructureElement<?> element) {
+            fireEvent(world, x, y, z, a, b, c, element, null);
+        }
+
+        /**
+         * Fires the event like {@link #fireEvent(World, int, int, int, int, int, int, IStructureElement)}, with the
+         * object the walk passes to its elements.
+         */
+        public static void fireEvent(World world, int x, int y, int z, int a, int b, int c,
+                IStructureElement<?> element, Object context) {
             if (StructureLibAPI.isInstrumentEnabled()) {
                 try {
-                    MinecraftForge.EVENT_BUS.post(new StructureElementVisitedEvent(world, x, y, z, a, b, c, element));
+                    MinecraftForge.EVENT_BUS
+                            .post(new StructureElementVisitedEvent(world, x, y, z, a, b, c, element, context));
                 } catch (Exception e) {
                     // logging is done by event bus, we just ignore the consequence here
                 }
@@ -63,7 +74,7 @@ public abstract class StructureEvent extends Event {
         }
 
         StructureElementVisitedEvent(World world, int x, int y, int z, int a, int b, int c,
-                IStructureElement<?> element) {
+                IStructureElement<?> element, Object context) {
             this.world = world;
             this.x = x;
             this.y = y;
@@ -72,6 +83,15 @@ public abstract class StructureEvent extends Event {
             this.b = b;
             this.c = c;
             this.element = element;
+            this.context = context;
+        }
+
+        /**
+         * The object the walk passes to the element's methods, usually the multiblock being checked or built, or null
+         * for a walk without one.
+         */
+        public Object getContext() {
+            return context;
         }
 
         /**

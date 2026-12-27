@@ -33,6 +33,10 @@ public enum ConfigurationHandler {
     private int hintTransparency;
     private int autoPlaceBudget;
     private int autoPlaceInterval;
+    private int previewRoundLimit;
+    private int previewCacheEntries;
+    private int previewCacheMegabytes;
+    private float previewMeshBudgetMillis;
     private Map<String, Pair<List<String>, List<String>>> registryOrders;
 
     ConfigurationHandler() {
@@ -69,15 +73,20 @@ public enum ConfigurationHandler {
                 "client.hologram",
                 true,
                 "An attempt will be made to remove an existing hologram if it collides with a new hologram.");
-        hintLifespan = config
-                .getInt("hintLifespan", "client.hologram", 400, 1, 20000, "Ticks before a hologram disappears.");
+        hintLifespan = config.getInt(
+                "hintLifespan",
+                "client.hologram",
+                400,
+                1,
+                20000,
+                "Ticks before temporary icon hints disappear.");
         hintTransparency = config.getInt(
                 "hintTransparency",
                 "client.hologram",
                 192,
                 1,
                 255,
-                "Alpha value of hologram particles. Higher the value, the more \"ghostly\" the hologram will appear to be.");
+                "Alpha value of temporary icon hints. Higher the value, the more \"ghostly\" they appear.");
         autoPlaceBudget = config.getInt(
                 "autoPlaceBudget",
                 "common.hologram",
@@ -97,6 +106,30 @@ public enum ConfigurationHandler {
                         + "As expected, server side settings will overrides client settings.\n"
                         + "Note this relates to the wall clock, not in game ticks.\n"
                         + "Value smaller than default is likely to be perceived as no minimal interval whatsoever.");
+
+        previewRoundLimit = config.getInt(
+                "roundLimit",
+                "client.preview",
+                256,
+                1,
+                4096,
+                "Maximum number of survival-projector passes used to build one structure preview.");
+        previewCacheEntries = config
+                .getInt("cacheEntries", "client.preview", 32, 1, 1024, "Max structure previews kept in memory.");
+        previewCacheMegabytes = config.getInt(
+                "cacheMegabytes",
+                "client.preview",
+                48,
+                1,
+                4096,
+                "Max memory in megabytes of the structure previews kept in memory.");
+        previewMeshBudgetMillis = config.getFloat(
+                "meshBudget",
+                "client.preview",
+                2f,
+                0.1f,
+                50f,
+                "Milliseconds per frame spent turning structure previews into meshes.");
 
         loadRegistryOrder();
 
@@ -150,6 +183,22 @@ public enum ConfigurationHandler {
         if (e.modID.equals(StructureLibAPI.MOD_ID)) {
             loadConfig();
         }
+    }
+
+    public int getPreviewRoundLimit() {
+        return previewRoundLimit;
+    }
+
+    public int getPreviewCacheEntries() {
+        return previewCacheEntries;
+    }
+
+    public int getPreviewCacheMegabytes() {
+        return previewCacheMegabytes;
+    }
+
+    public float getPreviewMeshBudgetMillis() {
+        return previewMeshBudgetMillis;
     }
 
     public int getMaxCoexistingHologram() {

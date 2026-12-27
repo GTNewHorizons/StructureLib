@@ -105,8 +105,8 @@ import cpw.mods.fml.common.registry.GameRegistry;
  * <li>{@link #withChannel(String, IStructureElement)}: switch channel using
  * {@link ChannelDataAccessor#withChannel(ItemStack, String)} when a trigger item is present.</li>
  * </ul>
- * <h3>Spawn hint particle</h3> Just spawn a hint. Do nothing otherwise. Useful when you want to override the hint
- * provided by another structure element, or as a fallback to a structure element that is check only.
+ * <h3>Spawn hint</h3> Just spawn a hint. Do nothing otherwise. Useful when you want to override the hint provided by
+ * another structure element, or as a fallback to a structure element that is check only.
  * <ul>
  * <li>{@link #ofHint(int)}, {@link #ofHintDeferred(Supplier)} and its overloads</li>
  * </ul>
@@ -717,8 +717,8 @@ public class StructureUtility {
      *                      empty or null. Cannot have null elements. First element denotes the most primitive tier.
      *                      Last element denotes the most advanced tier. If not all tiers are available at definition
      *                      construction time, use {@link #lazy(Supplier)} or its overloads to delay a bit. This list is
-     *                      only for hint particle spawning and survival build. The hint/autoplace code will choose 1st
-     *                      pair to spawn/place if trigger item has master channel data of 1, 2nd pair if 2, and so on.
+     *                      only for hint spawning and survival build. The hint/autoplace code will choose 1st pair to
+     *                      spawn/place if trigger item has master channel data of 1, 2nd pair if 2, and so on.
      * @param notSet        The value returned from {@code getter} when there were no tier info found in T yet. Cannot
      *                      be null.
      * @param getter        a function to retrieve the current tier from context object
@@ -1113,7 +1113,7 @@ public class StructureUtility {
     }
 
     /**
-     * Accept one (block, meta). Spawn hint particles using an alternative block and meta. Not very useful...
+     * Accept one (block, meta). Spawn hints using an alternative block and meta. Not very useful...
      */
     public static <T> IStructureElementNoPlacement<T> ofBlockHint(Block block, int meta, Block hintBlock,
             int hintMeta) {
@@ -2275,6 +2275,11 @@ public class StructureUtility {
         return new IStructureElementDeferred<T>() {
 
             @Override
+            public IStructureElement<T> resolve(T t) {
+                return to.get();
+            }
+
+            @Override
             public boolean check(T t, World world, int x, int y, int z) {
                 return to.get().check(t, world, x, y, z);
             }
@@ -2331,6 +2336,11 @@ public class StructureUtility {
             throw new IllegalArgumentException();
         }
         return new IStructureElementDeferred<T>() {
+
+            @Override
+            public IStructureElement<T> resolve(T t) {
+                return to.apply(t);
+            }
 
             @Override
             public boolean check(T t, World world, int x, int y, int z) {
@@ -3014,10 +3024,10 @@ public class StructureUtility {
 
             public boolean spawnHint(T t, World world, int x, int y, int z, ItemStack trigger) {
                 ItemStack newTrigger = ChannelDataAccessor.withChannel(trigger, channel);
-                // We know spawnHint will only be called on client side, so the lack of player isn't quite an issue
-                // we check if it's null again just in case.
-                if (newTrigger == trigger && StructureLib.getCurrentPlayer() != null)
-                    warnNoExplicitSubChannel(StructureLib.getCurrentPlayer());
+                EntityPlayer player = StructureLib.getCurrentPlayer();
+                // Hint walks in a structure preview world (see StructurePreviewBuilder) do not warn the player.
+                if (newTrigger == trigger && player != null && player.worldObj == world)
+                    warnNoExplicitSubChannel(player);
                 return backing.spawnHint(t, world, x, y, z, newTrigger);
             }
 
@@ -3362,7 +3372,7 @@ public class StructureUtility {
 
     static <T> boolean iterateV2(IStructureElement<T>[] elements, World world, ExtendedFacing extendedFacing,
             int basePositionX, int basePositionY, int basePositionZ, int basePositionA, int basePositionB,
-            int basePositionC, IStructureWalker<T> predicate, String iterateType) {
+            int basePositionC, IStructureWalker<T> predicate, Object context, String iterateType) {
         // change base position to base offset
         basePositionA = -basePositionA;
         basePositionB = -basePositionB;
@@ -3401,7 +3411,8 @@ public class StructureUtility {
                                 abc[0] - basePositionA,
                                 abc[1] - basePositionB,
                                 abc[2] - basePositionC,
-                                element);
+                                element,
+                                context);
                     }
                     if (!predicate.visit(element, world, xyz[0], xyz[1], xyz[2], abc[0], abc[1], abc[2])) {
                         if (StructureLibAPI.isDebugEnabled()) {

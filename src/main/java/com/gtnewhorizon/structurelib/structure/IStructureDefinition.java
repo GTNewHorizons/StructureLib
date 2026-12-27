@@ -151,7 +151,7 @@ public interface IStructureDefinition<T> {
     }
 
     /**
-     * Spawn hint particles. Should not be called on server side.
+     * Spawn hints. Should not be called on server side.
      *
      * @param object         context object. usually multiblock controller.
      * @param piece          the structure piece's string identifier.
@@ -359,6 +359,7 @@ public interface IStructureDefinition<T> {
                 basePositionB,
                 basePositionC,
                 walker,
+                object,
                 "survivalBuild");
         return walker.getBuilt();
     }
@@ -376,6 +377,7 @@ public interface IStructureDefinition<T> {
                 basePositionB,
                 basePositionC,
                 predicate,
+                null,
                 "customIterate");
     }
 
@@ -421,6 +423,7 @@ public interface IStructureDefinition<T> {
                         basePositionB,
                         basePositionC,
                         (e, w, x, y, z, a, b, c) -> e.check(object, w, x, y, z),
+                        object,
                         "check");
             } else {
                 success = StructureUtility.iterateV2(
@@ -434,6 +437,7 @@ public interface IStructureDefinition<T> {
                         basePositionB,
                         basePositionC,
                         skipBlockUnloaded((e, w, x, y, z, a, b, c) -> e.check(object, w, x, y, z)),
+                        object,
                         "check force");
             }
             if (StructureLibAPI.isDebugEnabled() && success) {
@@ -461,6 +465,7 @@ public interface IStructureDefinition<T> {
                             }
                             return true;
                         }),
+                        object,
                         "spawnHint");
             } else {
                 StructureUtility.iterateV2(
@@ -477,6 +482,7 @@ public interface IStructureDefinition<T> {
                             e.placeBlock(object, world, x, y, z, trigger);
                             return true;
                         }),
+                        object,
                         "placeBlock");
             }
         }

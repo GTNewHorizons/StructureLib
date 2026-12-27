@@ -6,6 +6,12 @@ import net.minecraft.world.World;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
+/**
+ * A client particle that drifts without gravity.
+ *
+ * @deprecated Unused by StructureLib.
+ */
+@Deprecated
 @SideOnly(Side.CLIENT)
 public class WeightlessParticleFX extends EntityFX {
 

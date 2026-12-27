@@ -12,6 +12,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.launchwrapper.Launch;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.util.Constants;
 
 import org.apache.logging.log4j.LogManager;
@@ -29,6 +30,7 @@ import com.gtnewhorizon.structurelib.net.ErrorHintParticleMessage;
 import com.gtnewhorizon.structurelib.net.RegistryOrderSyncMessage;
 import com.gtnewhorizon.structurelib.net.SetChannelDataMessage;
 import com.gtnewhorizon.structurelib.net.UpdateHintParticleMessage;
+import com.gtnewhorizon.structurelib.preview.HologramToggle;
 import com.gtnewhorizon.structurelib.util.InventoryUtility;
 import com.gtnewhorizon.structurelib.util.XSTR;
 
@@ -194,6 +196,13 @@ public class StructureLib {
 
     public static void addClientSideChatMessages(String... messages) {
         proxy.addClientSideChatMessages(messages);
+    }
+
+    /**
+     * Turns the hologram of {@code controller} on or off on the client.
+     */
+    public static HologramToggle toggleHologram(TileEntity controller, int side, ItemStack trigger) {
+        return proxy.toggleHologram(controller, side, trigger);
     }
 
     public static EntityPlayer getCurrentPlayer() {

@@ -32,7 +32,7 @@ StructureLib API documentation.
 
 <h2> {@link com.gtnewhorizon.structurelib.alignment.constructable.IConstructable}</h2>
 <p>
-    This interface should be implemented by tile entities that support creative autoplacing and hint particle emitting.
+    This interface should be implemented by tile entities that support creative autoplacing and hint emitting.
     You will usually want to have a backing {@link com.gtnewhorizon.structurelib.structure.IStructureDefinition
     IStructureDefinition}
     and call its {@link com.gtnewhorizon.structurelib.structure.IStructureDefinition#build(Object, ItemStack, String,
@@ -92,7 +92,7 @@ StructureLib API documentation.
 </p>
 <p>
     <b>IF THERE IS A SAME NAMED METHOD IN OTHER CLASS, ONLY USE METHODS FOUND IN THIS CLASS, NOT OTHER CLASS.</b>
-    This abstraction is necessary so we can change how underlying code work (e.g. how hint particles are rendered)
+    This abstraction is necessary so we can change how underlying code work (e.g. how hints are rendered)
     without
     breaking client code.
 </p>

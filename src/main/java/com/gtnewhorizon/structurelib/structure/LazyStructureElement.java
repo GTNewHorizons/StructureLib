@@ -20,6 +20,11 @@ class LazyStructureElement<T> implements IStructureElementDeferred<T> {
         this.to = to;
     }
 
+    @Override
+    public IStructureElement<T> resolve(T t) {
+        return get(t);
+    }
+
     private IStructureElement<T> get(T t) {
         if (to != null) {
             elem = to.apply(t);
