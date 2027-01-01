@@ -1609,9 +1609,9 @@ public class StructureUtility {
                 @Nullable
                 @Override
                 public List<String> getDescription(T context) {
-                    Item item = Item.getItemFromBlock(block);
+                    Item item = Item.getItemFromBlock(defaultBlock);
                     if (item == null) return null;
-                    return Collections.singletonList(new ItemStack(item, 1, 0).getUnlocalizedName() + ".name");
+                    return Collections.singletonList(new ItemStack(item, 1, defaultMeta).getUnlocalizedName() + ".name");
                 }
             };
         } else {
@@ -1649,9 +1649,9 @@ public class StructureUtility {
                 @Nullable
                 @Override
                 public List<String> getDescription(T context) {
-                    Item item = Item.getItemFromBlock(block);
+                    Item item = Item.getItemFromBlock(defaultBlock);
                     if (item == null) return null;
-                    return Collections.singletonList(new ItemStack(item, 1, 0).getUnlocalizedName() + ".name");
+                    return Collections.singletonList(new ItemStack(item, 1, defaultMeta).getUnlocalizedName() + ".name");
                 }
             };
         }
