@@ -339,6 +339,17 @@ public class StructureUtility {
     }
 
     /**
+     * Describe the given stack for {@link IStructureElement#getDescription(Object)}.
+     * <p>
+     * Falls back to the server side display name for stacks whose name is not a plain translation key, e.g. items that
+     * assemble their name in {@link Item#getItemStackDisplayName(ItemStack)}.
+     */
+    private static String getStackDescription(ItemStack stack) {
+        String key = stack.getUnlocalizedName() + ".name";
+        return StatCollector.canTranslate(key) ? key : stack.getDisplayName();
+    }
+
+    /**
      * This is a helper method for implementing
      * {@link IStructureElement#survivalPlaceBlock(Object, World, int, int, int, ItemStack, IItemSource, EntityPlayerMP, Consumer)}
      * <p>
@@ -733,7 +744,7 @@ public class StructureUtility {
             for (Pair<Block, Integer> tier : allKnownTiers) {
                 Item item = Item.getItemFromBlock(tier.getLeft());
                 if (item != null) {
-                    descriptions.add(new ItemStack(item, 1, tier.getRight()).getUnlocalizedName() + ".name");
+                    descriptions.add(getStackDescription(new ItemStack(item, 1, tier.getRight())));
                 }
             }
         }
@@ -839,8 +850,7 @@ public class StructureUtility {
                     if (!Objects.equals(pairTier, currentTier)) continue;
                     Item item = Item.getItemFromBlock(pair.getKey());
                     if (item == null) continue;
-                    return Collections
-                            .singletonList(new ItemStack(item, 1, pair.getValue()).getUnlocalizedName() + ".name");
+                    return Collections.singletonList(getStackDescription(new ItemStack(item, 1, pair.getValue())));
                 }
                 return description;
             }
@@ -1474,7 +1484,7 @@ public class StructureUtility {
                 public List<String> getDescription(T context) {
                     Item item = Item.getItemFromBlock(block);
                     if (item == null) return null;
-                    return Collections.singletonList(new ItemStack(item, 1, meta).getUnlocalizedName() + ".name");
+                    return Collections.singletonList(getStackDescription(new ItemStack(item, 1, meta)));
                 }
             };
         } else {
@@ -1561,7 +1571,7 @@ public class StructureUtility {
                 public List<String> getDescription(T context) {
                     Item item = Item.getItemFromBlock(block);
                     if (item == null) return null;
-                    return Collections.singletonList(new ItemStack(item, 1, meta).getUnlocalizedName() + ".name");
+                    return Collections.singletonList(getStackDescription(new ItemStack(item, 1, meta)));
                 }
             };
         }
@@ -1611,7 +1621,7 @@ public class StructureUtility {
                 public List<String> getDescription(T context) {
                     Item item = Item.getItemFromBlock(block);
                     if (item == null) return null;
-                    return Collections.singletonList(new ItemStack(item, 1, 0).getUnlocalizedName() + ".name");
+                    return Collections.singletonList(getStackDescription(new ItemStack(item, 1, 0)));
                 }
             };
         } else {
@@ -1651,7 +1661,7 @@ public class StructureUtility {
                 public List<String> getDescription(T context) {
                     Item item = Item.getItemFromBlock(block);
                     if (item == null) return null;
-                    return Collections.singletonList(new ItemStack(item, 1, 0).getUnlocalizedName() + ".name");
+                    return Collections.singletonList(getStackDescription(new ItemStack(item, 1, 0)));
                 }
             };
         }
